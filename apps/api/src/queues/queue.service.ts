@@ -7,7 +7,7 @@ import {
 import { ConfigService } from '@nestjs/config';
 import { Queue, QueueEvents, Worker, type Job, type WorkerOptions } from 'bullmq';
 import { Redis } from 'ioredis';
-import type { QueueName } from './queue-names.js';
+import { QUEUES, type QueueName } from './queue-names.js';
 
 type Handler = (job: Job) => Promise<unknown>;
 interface Registration {
@@ -38,6 +38,7 @@ export class QueueService implements OnApplicationBootstrap, OnModuleDestroy {
     });
     this.prefix = config.get<string>('QUEUE_PREFIX') ?? 'societyops';
     this.workersEnabled = config.get<boolean>('WORKERS_ENABLED') ?? true;
+    for (const name of Object.values(QUEUES)) this.queue(name);
   }
 
   get redis(): Redis {
