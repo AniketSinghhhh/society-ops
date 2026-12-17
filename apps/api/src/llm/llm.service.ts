@@ -50,6 +50,11 @@ interface LlmJobResult {
   latencyMs: number;
 }
 
+/** Provider errors can echo account identifiers; keep them out of logs and job records. */
+export function redact(msg: string): string {
+  return msg.replace(/org_[A-Za-z0-9]+/g, 'org_***').replace(/(gsk|sk)[-_][A-Za-z0-9]{8,}/g, '$1_***');
+}
+
 export type OutageMode = 'none' | 'primary' | 'rate_limit' | 'all';
 
 /**
@@ -185,10 +190,10 @@ export class LlmService implements OnModuleInit {
       return { data: out, model: this.primaryModel!, usedFallbackModel: false, latencyMs: Date.now() - t0 };
     } catch (err) {
       kind = classifyLlmError(err);
-      this.log.warn(`primary model failed (${kind}) on ${data.task}, attempt ${attemptsMade + 1}/${maxAttempts}: ${(err as Error).message.slice(0, 160)}`);
+      this.log.warn(`primary model failed (${kind}) on ${data.task}, attempt ${attemptsMade + 1}/${maxAttempts}: ${redact((err as Error).message).slice(0, 160)}`);
       if (kind === 'auth') throw new UnrecoverableError('llm auth failed');
       const lastAttempt = attemptsMade + 1 >= maxAttempts;
-      if (isRetryable(kind) && !lastAttempt) throw err; // BullMQ backoff + retry
+      if (isRetryable(kind) && !lastAttempt) throw new Error(`${kind}: ${redact((err as Error).message).slice(0, 200)}`); // BullMQ backoff + retry
     }
 
     // model_not_found, bad output, or retries exhausted: one try on the fallback model.

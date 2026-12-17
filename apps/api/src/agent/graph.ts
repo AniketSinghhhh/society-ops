@@ -18,6 +18,8 @@ import { toVectorLiteral } from '../prisma/prisma.factory.js';
 import { nextEscalation, policyFor } from '../sla/sla-policy.js';
 import type { RouteResult } from '../routing/routing.service.js';
 import { vendorParticipant } from '../common/domain.js';
+import type { VendorUpdateResult } from '../vendors/vendor-update-parser.service.js';
+import { classifyFeedback } from '../intake/rule-parser.js';
 
 export interface AgentDeps extends ToolDeps {
   db: Db;
@@ -29,7 +31,9 @@ export interface AgentDeps extends ToolDeps {
   slaPolicies: () => Promise<SlaPolicy[]>;
   bumpLlmStat: (s: 'skipped_fastpath') => Promise<void>;
   route: (t: { category: string; summary: string; safetyRisk: boolean }, originalText: string) => Promise<RouteResult>;
-  cfg: { clarifyConfidence: number };
+  parseVendorUpdate: (text: string, t: { number: number; summary: string; status: string }) => Promise<VendorUpdateResult>;
+  cancelTimers: (ticketId: string, which: 'escalation' | 'auto_close' | 'all') => Promise<number>;
+  cfg: { clarifyConfidence: number; autoCloseHours: number };
 }
 
 interface InboundCtx {
@@ -59,6 +63,8 @@ export const AgentState = Annotation.Root({
   ticketId: last<string | null>(() => null),
   merged: last<{ newReporter: boolean; reopened: boolean; reporterCount: number } | null>(() => null),
   routed: last<RouteResult | null>(() => null),
+  vendorUpdate: last<VendorUpdateResult | null>(() => null),
+  feedback: last<'confirmed' | 'not_fixed' | 'unclear' | null>(() => null),
   outcome: last<string>(() => 'pending'),
   done: last<boolean>(() => false),
 });
@@ -322,6 +328,100 @@ export function buildAgentGraph(deps: AgentDeps) {
     return { ticketId: t.id, outcome: `escalated to level ${step.level} (${step.target})`, done: true };
   });
 
+  // ── vendor update path ──
+  const STATUS_LABEL: Record<string, string> = { ACKNOWLEDGED: 'acknowledged', IN_PROGRESS: 'in progress', AWAITING_PARTS: 'awaiting parts', RESOLVED: 'resolved', CANNOT_FIX: 'needs manager approval' };
+
+  const vendorUpdate = node('vendor_update', async (s) => {
+    const ev = s.event as Extract<AgentEvent, { type: 'vendor_update' }>;
+    const t = await deps.db.ticket.findUnique({ where: { id: ev.ticketId } });
+    if (!t || t.vendorId !== ev.vendorId) return { outcome: 'update for a job not assigned to this vendor; ignored', done: true };
+    if (t.status === 'CLOSED') {
+      await tools(s).send_message.invoke({ to: [vendorParticipant(ev.vendorId)], text: `Job #${t.number} is already closed. Thanks!`, ticketId: t.id });
+      return { outcome: 'ticket already closed', done: true };
+    }
+    const u = await deps.parseVendorUpdate(ev.text, t);
+    if (u.llm) await deps.audit.record({ runId: s.runId, ticketId: t.id, kind: 'LLM', name: 'vendor_update', input: { text: ev.text }, output: { source: u.source, ...u.llm, status: u.status, eta: u.eta, residentNote: u.residentNote } });
+    const status = u.status === 'RESOLVED' ? 'RESOLVED' : u.status === 'IN_PROGRESS' ? 'IN_PROGRESS' : u.status === 'AWAITING_PARTS' ? 'AWAITING_PARTS' : t.status;
+    await deps.db.ticket.update({ where: { id: t.id }, data: { status, eta: u.eta ?? t.eta, ...(status === 'RESOLVED' ? { resolvedAt: new Date() } : {}) } });
+    await deps.tickets.addEvent(t.id, 'VENDOR_UPDATE', `vendor:${ev.vendorId}`, { text: ev.text, parsedStatus: u.status, eta: u.eta, source: u.source, residentNote: u.residentNote });
+    const etaTxt = u.eta ? `, ETA ${fmtIst(u.eta)}` : '';
+    await tools(s).send_message.invoke({ to: [vendorParticipant(ev.vendorId)], text: `✅ Noted for #${t.number}: ${STATUS_LABEL[u.status]}${etaTxt}. ${status === 'RESOLVED' ? 'Residents will be asked to confirm.' : 'Residents have been updated.'}`, ticketId: t.id });
+    if (u.needsManager)
+      await tools(s).escalate.invoke({ ticketId: t.id, level: Math.max(2, t.escalationLevel), target: 'MANAGER', reason: `vendor needs help: "${ev.text.slice(0, 120)}"` });
+    else if (u.eta && u.eta > t.slaDueAt && status !== 'RESOLVED')
+      await tools(s).send_message.invoke({ to: ['manager'], text: `⚠️ #${t.number} ${t.summary}: vendor ETA ${fmtIst(u.eta)} is after the SLA target ${fmtIst(t.slaDueAt)}.`, ticketId: t.id, meta: { kind: 'eta_warning' } });
+    return { ticketId: t.id, vendorUpdate: u, outcome: `vendor update parsed as ${u.status} (${u.source})` };
+  });
+
+  const notifyReporters = node('notify_reporters', async (s) => {
+    const t = await deps.db.ticket.findUniqueOrThrow({ where: { id: s.ticketId! }, include: { vendor: true } });
+    const u = s.vendorUpdate!;
+    const reporters = await deps.tickets.reporterParticipants(t.id);
+    const text = `🔄 Update on #${t.number} (${t.summary}): ${u.residentNote}${u.eta ? ` New ETA: ${fmtIst(u.eta)}.` : ''}`;
+    await tools(s).send_message.invoke({ to: reporters, text, ticketId: t.id, meta: { kind: 'vendor_update' } });
+    return { outcome: `${s.outcome}; ${reporters.length} reporter(s) notified`, done: true };
+  });
+
+  const requestFeedback = node('request_feedback', async (s) => {
+    const t = await deps.db.ticket.findUniqueOrThrow({ where: { id: s.ticketId! }, include: { vendor: true } });
+    await deps.cancelTimers(t.id, 'escalation');
+    const reporters = await deps.tickets.reporterParticipants(t.id);
+    await tools(s).send_message.invoke({
+      to: reporters,
+      text: `✅ ${t.vendor?.name ?? 'The vendor'} reports #${t.number} (${t.summary}) is fixed. Is it working for you now? Reply YES or NO.`,
+      ticketId: t.id,
+      meta: { kind: 'feedback_request', quickReplies: ['Yes, fixed 👍', 'No, still not working'] },
+    });
+    const at = new Date(Date.now() + deps.cfg.autoCloseHours * 3_600_000);
+    await tools(s).schedule_sla.invoke({ ticketId: t.id, kind: 'auto_close', at: at.toISOString() });
+    return { outcome: `${s.outcome}; asked ${reporters.length} reporter(s) to confirm, auto-close at ${fmtIst(at)}`, done: true };
+  });
+
+  // ── resident feedback / close path ──
+  const residentFeedback = node('resident_feedback', async (s) => {
+    const ev = s.event as Extract<AgentEvent, { type: 'resident_feedback' }>;
+    const t = await deps.db.ticket.findUniqueOrThrow({ where: { id: ev.ticketId } });
+    const me = residentParticipant(ev.residentId);
+    if (t.status !== 'RESOLVED') {
+      await tools(s).send_message.invoke({ to: [me], text: `Thanks! Ticket #${t.number} is ${t.status.toLowerCase().replace('_', ' ')}.`, ticketId: t.id });
+      return { outcome: `feedback ignored: ticket is ${t.status}`, done: true };
+    }
+    const verdict = ev.verdict ?? classifyFeedback(ev.text);
+    await deps.tickets.addEvent(t.id, 'FEEDBACK', `resident:${ev.residentId}`, { text: ev.text, verdict });
+    if (verdict === 'unclear') {
+      await tools(s).send_message.invoke({ to: [me], text: `Sorry, didn't get that. Is #${t.number} (${t.summary}) fixed? Reply YES or NO.`, ticketId: t.id, meta: { kind: 'feedback_request', quickReplies: ['Yes, fixed 👍', 'No, still not working'] } });
+      return { feedback: verdict, outcome: 'feedback unclear; asked again', done: true };
+    }
+    return { feedback: verdict, outcome: `resident says ${verdict}` };
+  });
+
+  const reopenOnFeedback = node('reopen', async (s) => {
+    const ev = s.event as Extract<AgentEvent, { type: 'resident_feedback' }>;
+    await deps.cancelTimers(ev.ticketId, 'auto_close');
+    await reopenTicket(s, ev.ticketId, `resident ${ev.residentId} says it is still not working`);
+    const t = await deps.db.ticket.findUniqueOrThrow({ where: { id: ev.ticketId } });
+    const reporters = await deps.tickets.reporterParticipants(t.id);
+    await tools(s).send_message.invoke({ to: reporters, text: `↩️ Sorry! #${t.number} (${t.summary}) has been reopened and the vendor alerted. New target ${fmtIst(t.slaDueAt)}.`, ticketId: t.id });
+    return { outcome: 'reopened after negative feedback', done: true };
+  });
+
+  const close = node('close', async (s) => {
+    const auto = s.event.type === 'auto_close';
+    const ticketId = (s.event as { ticketId: string }).ticketId;
+    const t = await deps.db.ticket.findUniqueOrThrow({ where: { id: ticketId }, include: { vendor: true } });
+    // Invariant: only a vendor-resolved ticket can close (confirmation or 48h silence).
+    if (t.status !== 'RESOLVED') return { outcome: `close skipped: ticket is ${t.status}`, done: true };
+    const reason = auto ? 'AUTO_CLOSED_NO_RESPONSE' : 'RESIDENT_CONFIRMED';
+    await deps.db.ticket.update({ where: { id: t.id }, data: { status: 'CLOSED', closedAt: new Date(), closeReason: reason } });
+    await deps.cancelTimers(t.id, 'all');
+    await deps.tickets.addEvent(t.id, 'CLOSED', auto ? 'system' : `resident:${(s.event as { residentId?: string }).residentId}`, { reason });
+    const reporters = await deps.tickets.reporterParticipants(t.id);
+    const why = auto ? `no response in ${deps.cfg.autoCloseHours}h after the fix` : 'confirmed fixed by a resident';
+    await tools(s).send_message.invoke({ to: reporters, text: `🎉 Ticket #${t.number} (${t.summary}) is closed — ${why}. Thank you!`, ticketId: t.id, meta: { kind: 'closed' } });
+    if (t.vendorId) await tools(s).send_message.invoke({ to: [vendorParticipant(t.vendorId)], text: `🎉 Job #${t.number} closed (${why}).`, ticketId: t.id });
+    return { ticketId: t.id, outcome: `closed: ${reason}`, done: true };
+  });
+
   const notifyInbound = node('notify', async (s) => {
     const t = await deps.db.ticket.findUniqueOrThrow({ where: { id: s.ticketId! }, include: { vendor: true } });
     const me: Participant = residentParticipant(s.inbound!.residentId);
@@ -346,6 +446,12 @@ export function buildAgentGraph(deps: AgentDeps) {
         return 'parse';
       case 'sla_breach':
         return 'sla_breach';
+      case 'vendor_update':
+        return 'vendor_update';
+      case 'resident_feedback':
+        return 'resident_feedback';
+      case 'auto_close':
+        return 'close';
       default:
         return END;
     }
@@ -364,7 +470,19 @@ export function buildAgentGraph(deps: AgentDeps) {
     .addNode('escalate_safety', escalateSafety)
     .addNode('schedule_sla', scheduleSla)
     .addNode('sla_breach', handleBreach)
-    .addConditionalEdges(START, entry, ['parse', 'sla_breach', END])
+    .addNode('vendor_update', vendorUpdate)
+    .addNode('notify_reporters', notifyReporters)
+    .addNode('request_feedback', requestFeedback)
+    .addNode('resident_feedback', residentFeedback)
+    .addNode('reopen', reopenOnFeedback)
+    .addNode('close', close)
+    .addConditionalEdges(START, entry, ['parse', 'sla_breach', 'vendor_update', 'resident_feedback', 'close', END])
+    .addConditionalEdges('vendor_update', (s: State) => (s.done ? END : s.vendorUpdate!.status === 'RESOLVED' ? 'request_feedback' : 'notify_reporters'), ['request_feedback', 'notify_reporters', END])
+    .addEdge('notify_reporters', END)
+    .addEdge('request_feedback', END)
+    .addConditionalEdges('resident_feedback', (s: State) => (s.done ? END : s.feedback === 'confirmed' ? 'close' : 'reopen'), ['close', 'reopen', END])
+    .addEdge('reopen', END)
+    .addEdge('close', END)
     .addConditionalEdges('parse', (s: State) => (s.done ? END : 'safety_check'), ['safety_check', END])
     .addConditionalEdges('safety_check', afterSafety, ['reject', 'clarify', 'dedupe', END])
     .addEdge('reject', END)
