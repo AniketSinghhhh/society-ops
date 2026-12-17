@@ -28,20 +28,41 @@ export class MessagingService {
     return receipt;
   }
 
-  async sendMany(to: Participant[], text: string, extra: Omit<OutboundMessage, 'to' | 'text'> = {}) {
-    return Promise.all([...new Set(to)].map((p) => this.send({ to: p, text, ...extra })));
+  async sendMany(
+    to: Participant[],
+    text: string,
+    extra: Omit<OutboundMessage, 'to' | 'text'> = {},
+  ) {
+    return Promise.all(
+      [...new Set(to)].map((p) => this.send({ to: p, text, ...extra })),
+    );
   }
 
   /** Record a message a participant sent us (shown in their chat thread). */
-  recordInbound(from: Participant, text: string, ticketId?: string | null, meta?: Record<string, unknown>) {
+  recordInbound(
+    from: Participant,
+    text: string,
+    ticketId?: string | null,
+    meta?: Record<string, unknown>,
+  ) {
     return this.prisma.db.chatMessage.create({
-      data: { participant: from, direction: 'IN', text, ticketId: ticketId ?? null, meta: meta as object | undefined },
+      data: {
+        participant: from,
+        direction: 'IN',
+        text,
+        ticketId: ticketId ?? null,
+        meta: meta as object | undefined,
+      },
     });
   }
 
   thread(participant: string, limit = 200) {
     return this.prisma.db.chatMessage
-      .findMany({ where: { participant }, orderBy: { createdAt: 'desc' }, take: limit })
+      .findMany({
+        where: { participant },
+        orderBy: { createdAt: 'desc' },
+        take: limit,
+      })
       .then((rows) => rows.reverse());
   }
 }

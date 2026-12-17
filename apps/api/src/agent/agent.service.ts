@@ -1,4 +1,9 @@
-import { Injectable, Logger, OnApplicationBootstrap, OnModuleInit } from '@nestjs/common';
+import {
+  Injectable,
+  Logger,
+  OnApplicationBootstrap,
+  OnModuleInit,
+} from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import type { Job } from 'bullmq';
 import { PrismaService } from '../prisma/prisma.service.js';
@@ -50,31 +55,55 @@ export class AgentService implements OnModuleInit, OnApplicationBootstrap {
       parser: this.parser,
       embeddings: this.embeddings,
       dedupe: this.dedupe,
-      lock: new RedisLock(this.queues.redis, this.config.get('QUEUE_PREFIX') ?? 'societyops'),
+      lock: new RedisLock(
+        this.queues.redis,
+        this.config.get('QUEUE_PREFIX') ?? 'societyops',
+      ),
       slaPolicies: () => this.prisma.db.slaPolicy.findMany(),
       bumpLlmStat: (s) => this.llm.bump(s),
-      cfg: { clarifyConfidence: this.config.get<number>('CLARIFY_CONFIDENCE') ?? 0.55, autoCloseHours: this.config.get<number>('AUTO_CLOSE_HOURS') ?? 48 },
+      cfg: {
+        clarifyConfidence:
+          this.config.get<number>('CLARIFY_CONFIDENCE') ?? 0.55,
+        autoCloseHours: this.config.get<number>('AUTO_CLOSE_HOURS') ?? 48,
+      },
       route: (t, text) => this.routing.route(t, text),
-      assignVendor: (a) => this.tickets.assign(a.ticketId, a.vendorId, a.reason, a.category),
+      assignVendor: (a) =>
+        this.tickets.assign(a.ticketId, a.vendorId, a.reason, a.category),
       scheduleSla: (a) => this.sla.schedule(a),
       escalate: (a) => this.sla.escalate(a),
       parseVendorUpdate: (text, t) => this.vendorParser.parse(text, t),
       cancelTimers: (id, which) => this.sla.cancelAll(id, which),
     };
     this.agent = buildAgentGraph(deps);
-    this.queues.registerWorker(QUEUES.AGENT, (job) => this.process(job as Job<AgentEvent>), { concurrency: 4 });
+    this.queues.registerWorker(
+      QUEUES.AGENT,
+      (job) => this.process(job as Job<AgentEvent>),
+      { concurrency: 4 },
+    );
   }
 
   /** Re-dispatch messages that were accepted but never finished (crash, restart). */
   async onApplicationBootstrap() {
     if (!this.queues.workersEnabled) return;
     const stuck = await this.prisma.db.message.findMany({
-      where: { status: { in: ['RECEIVED', 'PROCESSING'] }, createdAt: { lt: new Date(Date.now() - 60_000) } },
+      where: {
+        status: { in: ['RECEIVED', 'PROCESSING'] },
+        createdAt: { lt: new Date(Date.now() - 60_000) },
+      },
       select: { id: true, clarifiesId: true },
       take: 500,
     });
-    for (const m of stuck) await this.dispatcher.dispatch({ type: 'inbound_message', messageId: m.id, clarifiesId: m.clarifiesId }, { jobId: `msg__${m.id}__recover__${Date.now()}` });
-    if (stuck.length) this.log.warn(`re-dispatched ${stuck.length} unfinished messages`);
+    for (const m of stuck)
+      await this.dispatcher.dispatch(
+        {
+          type: 'inbound_message',
+          messageId: m.id,
+          clarifiesId: m.clarifiesId,
+        },
+        { jobId: `msg__${m.id}__recover__${Date.now()}` },
+      );
+    if (stuck.length)
+      this.log.warn(`re-dispatched ${stuck.length} unfinished messages`);
   }
 
   private async process(job: Job<AgentEvent>) {
@@ -92,9 +121,16 @@ export class AgentService implements OnModuleInit, OnApplicationBootstrap {
     const ref = eventRef(event);
     const run = await this.audit.startRun(event.type, ref);
     try {
-      const final = await this.agent.graph.invoke({ event, runId: run.id, ticketId: ref.ticketId ?? null }, { recursionLimit: 40 });
+      const final = await this.agent.graph.invoke(
+        { event, runId: run.id, ticketId: ref.ticketId ?? null },
+        { recursionLimit: 40 },
+      );
       await this.audit.finishRun(run.id, 'DONE', final.outcome, final.ticketId);
-      return { runId: run.id, outcome: final.outcome, ticketId: final.ticketId };
+      return {
+        runId: run.id,
+        outcome: final.outcome,
+        ticketId: final.ticketId,
+      };
     } catch (e) {
       await this.audit.finishRun(run.id, 'FAILED', (e as Error).message);
       throw e;
@@ -113,10 +149,19 @@ export class AgentService implements OnModuleInit, OnApplicationBootstrap {
   private async giveUp(event: AgentEvent, err: Error) {
     this.log.error(`agent gave up on ${event.type}: ${err.message}`);
     if (event.type === 'inbound_message') {
-      const m = await this.prisma.db.message.update({ where: { id: event.messageId }, data: { status: 'FAILED' } }).catch(() => null);
-      if (m) await this.messaging.send({ to: 'manager', text: `⚠️ Could not auto-process a message from resident ${m.residentId}: "${m.text.slice(0, 200)}". Please triage manually.` });
+      const m = await this.prisma.db.message
+        .update({ where: { id: event.messageId }, data: { status: 'FAILED' } })
+        .catch(() => null);
+      if (m)
+        await this.messaging.send({
+          to: 'manager',
+          text: `⚠️ Could not auto-process a message from resident ${m.residentId}: "${m.text.slice(0, 200)}". Please triage manually.`,
+        });
     } else {
-      await this.messaging.send({ to: 'manager', text: `⚠️ Agent failed handling ${event.type} for ticket ${'ticketId' in event ? event.ticketId : ''}: ${err.message.slice(0, 160)}` });
+      await this.messaging.send({
+        to: 'manager',
+        text: `⚠️ Agent failed handling ${event.type} for ticket ${'ticketId' in event ? event.ticketId : ''}: ${err.message.slice(0, 160)}`,
+      });
     }
   }
 }

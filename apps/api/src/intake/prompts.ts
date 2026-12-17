@@ -33,8 +33,14 @@ If the problem or its location is unclear (e.g. "it's not working again", "pleas
 and write one short clarifyingQuestion in the resident's language. Location defaults to the resident's own flat/tower,
 so a missing location alone is not unclear for flat-level problems.`;
 
-export function intakePrompt(text: string, home: { flatId: string; towerId: string; floor: number } | null, clarification?: { original: string }): LlmPrompt {
-  const who = home ? `Resident lives in flat ${home.flatId} (Tower ${home.towerId}, floor ${home.floor}).` : 'Resident location unknown.';
+export function intakePrompt(
+  text: string,
+  home: { flatId: string; towerId: string; floor: number } | null,
+  clarification?: { original: string },
+): LlmPrompt {
+  const who = home
+    ? `Resident lives in flat ${home.flatId} (Tower ${home.towerId}, floor ${home.floor}).`
+    : 'Resident location unknown.';
   const body = clarification
     ? `<message>\n${asData(clarification.original)}\n</message>\nWe asked a clarifying question; the resident answered:\n<clarification_answer>\n${asData(text)}\n</clarification_answer>`
     : `<message>\n${asData(text)}\n</message>`;

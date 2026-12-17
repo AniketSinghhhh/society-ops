@@ -63,11 +63,17 @@ export class EmbeddingService implements OnModuleInit {
         ON CONFLICT (hash) DO NOTHING`;
     }
     this.lru.set(hash, vec);
-    if (this.lru.size > this.lruMax) this.lru.delete(this.lru.keys().next().value!);
+    if (this.lru.size > this.lruMax)
+      this.lru.delete(this.lru.keys().next().value!);
     return vec;
   }
 
   stats() {
-    return { model: this.model, hits: this.hits, misses: this.misses, lruSize: this.lru.size };
+    return {
+      model: this.model,
+      hits: this.hits,
+      misses: this.misses,
+      lruSize: this.lru.size,
+    };
   }
 }

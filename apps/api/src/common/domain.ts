@@ -87,10 +87,7 @@ export function priorityFor(urgency: Urgency, safetyRisk: boolean): Priority {
 
 /** Participants of the simulated inbox. */
 export type Participant =
-  | `resident:${string}`
-  | `vendor:${string}`
-  | 'manager'
-  | 'committee';
+  `resident:${string}` | `vendor:${string}` | 'manager' | 'committee';
 
 export const residentParticipant = (id: string): Participant =>
   `resident:${id}`;

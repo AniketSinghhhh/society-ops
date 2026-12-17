@@ -9,7 +9,11 @@ import { MESSAGING_CHANNELS } from './messaging-channel.js';
   controllers: [InboxController],
   providers: [
     InAppChannel,
-    { provide: MESSAGING_CHANNELS, useFactory: (inApp: InAppChannel) => [inApp], inject: [InAppChannel] },
+    {
+      provide: MESSAGING_CHANNELS,
+      useFactory: (inApp: InAppChannel) => [inApp],
+      inject: [InAppChannel],
+    },
     MessagingService,
   ],
   exports: [MessagingService],

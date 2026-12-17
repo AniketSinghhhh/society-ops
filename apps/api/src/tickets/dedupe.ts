@@ -1,4 +1,8 @@
-import { TOWER_WIDE_CATEGORIES, type Category, type Scope } from '../common/domain.js';
+import {
+  TOWER_WIDE_CATEGORIES,
+  type Category,
+  type Scope,
+} from '../common/domain.js';
 import type { IntakeParse } from '../llm/schemas.js';
 
 // Pure dedupe logic (no I/O) so it can be unit tested and reused by the eval.
@@ -26,17 +30,42 @@ export interface ResolvedLocation {
  * categories (lift, water supply) are always bucketed per tower so 30 flats
  * reporting "no water" land in one bucket, while a different tower never does.
  */
-export function resolveLocation(p: Pick<IntakeParse, 'category' | 'tower' | 'floor' | 'flatNumber' | 'commonArea' | 'scope' | 'assetHint'>, home: ResidentHome | null): ResolvedLocation {
+export function resolveLocation(
+  p: Pick<
+    IntakeParse,
+    | 'category'
+    | 'tower'
+    | 'floor'
+    | 'flatNumber'
+    | 'commonArea'
+    | 'scope'
+    | 'assetHint'
+  >,
+  home: ResidentHome | null,
+): ResolvedLocation {
   const category = p.category as Category;
   let scope: Scope = p.scope;
   if (category === 'LIFT' || category === 'WATER_SUPPLY') scope = 'TOWER';
-  else if (TOWER_WIDE_CATEGORIES.has(category) && scope === 'FLOOR') scope = 'TOWER';
+  else if (TOWER_WIDE_CATEGORIES.has(category) && scope === 'FLOOR')
+    scope = 'TOWER';
   if (scope === 'COMMON' && !p.commonArea && p.tower) scope = 'TOWER';
 
-  const towerId = scope === 'COMMON' ? (p.tower ?? null) : (p.tower ?? home?.towerId ?? null);
+  const towerId =
+    scope === 'COMMON' ? (p.tower ?? null) : (p.tower ?? home?.towerId ?? null);
   const sameTowerAsHome = towerId !== null && towerId === home?.towerId;
-  const flatId = p.flatNumber && towerId ? `${towerId}-${p.flatNumber}` : sameTowerAsHome ? home!.flatId : null;
-  const floor = p.floor ?? (p.flatNumber ? Math.floor(Number(p.flatNumber) / 100) || null : sameTowerAsHome ? home!.floor : null);
+  const flatId =
+    p.flatNumber && towerId
+      ? `${towerId}-${p.flatNumber}`
+      : sameTowerAsHome
+        ? home!.flatId
+        : null;
+  const floor =
+    p.floor ??
+    (p.flatNumber
+      ? Math.floor(Number(p.flatNumber) / 100) || null
+      : sameTowerAsHome
+        ? home!.floor
+        : null);
 
   let locationKey: string;
   if (scope === 'COMMON') locationKey = `C:${p.commonArea ?? 'GENERAL'}`;
@@ -56,15 +85,31 @@ export function resolveLocation(p: Pick<IntakeParse, 'category' | 'tower' | 'flo
   };
 }
 
-export function resolveAsset(category: Category, towerId: string | null, hint: string | null, commonArea: string | null): string | null {
+export function resolveAsset(
+  category: Category,
+  towerId: string | null,
+  hint: string | null,
+  commonArea: string | null,
+): string | null {
   const h = (hint ?? '').toLowerCase();
   if (category === 'LIFT' && towerId) {
-    const n = h.match(/\b([12])\b/)?.[1] ?? (/(first|left|pehl)/.test(h) ? '1' : /(second|right|doosr|dusr)/.test(h) ? '2' : null);
+    const n =
+      h.match(/\b([12])\b/)?.[1] ??
+      (/(first|left|pehl)/.test(h)
+        ? '1'
+        : /(second|right|doosr|dusr)/.test(h)
+          ? '2'
+          : null);
     return n ? `LIFT-${towerId}${n}` : null;
   }
-  if (category === 'WATER_SUPPLY' && towerId && /pump|motor/.test(h)) return `PUMP-${towerId}`;
+  if (category === 'WATER_SUPPLY' && towerId && /pump|motor/.test(h))
+    return `PUMP-${towerId}`;
   if (category === 'ELECTRICAL' && /\b(dg|generator)\b/.test(h)) return 'DG-1';
-  if (/barrier|gate/.test(h) || (category === 'SECURITY' && commonArea === 'MAIN_GATE' && /barrier/.test(h))) return commonArea === 'REAR_GATE' ? 'GATE-REAR' : 'GATE-MAIN';
+  if (
+    /barrier|gate/.test(h) ||
+    (category === 'SECURITY' && commonArea === 'MAIN_GATE' && /barrier/.test(h))
+  )
+    return commonArea === 'REAR_GATE' ? 'GATE-REAR' : 'GATE-MAIN';
   return null;
 }
 
@@ -103,7 +148,11 @@ export type DedupeDecision =
  *  - the specific assets don't conflict (Lift B1 vs Lift B2),
  *  - cosine similarity of the issue phrases >= threshold.
  */
-export function decideDuplicate(input: DedupeInput, candidates: DedupeCandidate[], cfg: DedupeConfig): DedupeDecision {
+export function decideDuplicate(
+  input: DedupeInput,
+  candidates: DedupeCandidate[],
+  cfg: DedupeConfig,
+): DedupeDecision {
   const windowStart = input.now.getTime() - cfg.windowHours * 3_600_000;
   const eligible = candidates.filter(
     (c) =>
@@ -112,9 +161,23 @@ export function decideDuplicate(input: DedupeInput, candidates: DedupeCandidate[
       c.lastReportedAt.getTime() >= windowStart &&
       !(c.assetId && input.assetId && c.assetId !== input.assetId),
   );
-  if (eligible.length === 0) return { duplicate: false, reason: 'no open ticket in same category + location + window', bestSimilarity: null };
+  if (eligible.length === 0)
+    return {
+      duplicate: false,
+      reason: 'no open ticket in same category + location + window',
+      bestSimilarity: null,
+    };
   const best = eligible.reduce((a, b) => (b.similarity > a.similarity ? b : a));
   if (best.similarity >= cfg.threshold)
-    return { duplicate: true, ticketId: best.ticketId, similarity: best.similarity, reason: `same ${input.category} @ ${input.locationKey}, similarity ${best.similarity.toFixed(3)} >= ${cfg.threshold}` };
-  return { duplicate: false, reason: `best similarity ${best.similarity.toFixed(3)} < ${cfg.threshold}`, bestSimilarity: best.similarity };
+    return {
+      duplicate: true,
+      ticketId: best.ticketId,
+      similarity: best.similarity,
+      reason: `same ${input.category} @ ${input.locationKey}, similarity ${best.similarity.toFixed(3)} >= ${cfg.threshold}`,
+    };
+  return {
+    duplicate: false,
+    reason: `best similarity ${best.similarity.toFixed(3)} < ${cfg.threshold}`,
+    bestSimilarity: best.similarity,
+  };
 }

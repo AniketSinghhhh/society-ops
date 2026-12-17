@@ -1,10 +1,16 @@
 {
   "name": "society-ops",
   "version": "1.0.0",
-  "description": "",
-  "main": "index.js",
+  "description": "Agentic operations system for Indian housing societies",
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "dev:api": "pnpm --filter api start:dev",
+    "dev:web": "pnpm --filter web dev",
+    "seed": "pnpm --filter api seed",
+    "test": "pnpm --filter api test",
+    "test:e2e": "pnpm --filter api test:e2e",
+    "eval": "pnpm --filter api eval",
+    "lint": "pnpm --filter api lint && pnpm --filter web lint",
+    "build": "pnpm --filter api build && pnpm --filter web build"
   },
   "keywords": [],
   "author": "",

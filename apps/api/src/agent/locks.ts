@@ -14,7 +14,10 @@ export class RedisLock {
     private readonly prefix: string,
   ) {}
 
-  async acquire(key: string, { ttlMs = 30_000, waitMs = 20_000 } = {}): Promise<string> {
+  async acquire(
+    key: string,
+    { ttlMs = 30_000, waitMs = 20_000 } = {},
+  ): Promise<string> {
     const token = randomUUID();
     const deadline = Date.now() + waitMs;
     const k = `${this.prefix}:lock:${key}`;

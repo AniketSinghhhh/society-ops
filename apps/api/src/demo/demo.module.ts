@@ -3,5 +3,9 @@ import { DemoController } from './demo.controller.js';
 import { DemoService } from './demo.service.js';
 import { IntakeModule } from '../intake/intake.module.js';
 
-@Module({ imports: [IntakeModule], controllers: [DemoController], providers: [DemoService] })
+@Module({
+  imports: [IntakeModule],
+  controllers: [DemoController],
+  providers: [DemoService],
+})
 export class DemoModule {}

@@ -11,7 +11,9 @@ const burstSchema = z.object({
   spreadSeconds: z.number().int().min(0).max(600).default(20),
 });
 const ffSchema = z.object({ ticketId: z.string().optional() });
-const outageSchema = z.object({ mode: z.enum(['none', 'primary', 'rate_limit', 'all']) });
+const outageSchema = z.object({
+  mode: z.enum(['none', 'primary', 'rate_limit', 'all']),
+});
 
 /** Demo-only controls (no auth in this demo; would be admin-only in production). */
 @Controller('demo')
@@ -41,7 +43,9 @@ export class DemoController {
 
   @Post('llm-outage')
   @HttpCode(200)
-  async outage(@Body({ schema: outageSchema }) b: z.infer<typeof outageSchema>) {
+  async outage(
+    @Body({ schema: outageSchema }) b: z.infer<typeof outageSchema>,
+  ) {
     await this.llm.setOutage(b.mode);
     return { mode: b.mode };
   }

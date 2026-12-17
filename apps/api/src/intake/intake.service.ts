@@ -26,8 +26,11 @@ export class IntakeService {
    *  - anything else                  -> inbound_message
    */
   async receive(residentId: string, text: string, replyToTicketId?: string) {
-    const resident = await this.prisma.db.resident.findUnique({ where: { id: residentId } });
-    if (!resident) throw new NotFoundException(`resident ${residentId} not found`);
+    const resident = await this.prisma.db.resident.findUnique({
+      where: { id: residentId },
+    });
+    if (!resident)
+      throw new NotFoundException(`resident ${residentId} not found`);
     const me = residentParticipant(residentId);
 
     // Feedback on a resolved ticket?
@@ -42,28 +45,68 @@ export class IntakeService {
     if (pending) {
       const verdict = classifyFeedback(text);
       if (replyToTicketId || verdict !== 'unclear') {
-        await this.messaging.recordInbound(me, text, pending.id, { kind: 'feedback' });
-        await this.dispatcher.dispatch({ type: 'resident_feedback', ticketId: pending.id, residentId, text, verdict: verdict === 'unclear' ? null : verdict });
+        await this.messaging.recordInbound(me, text, pending.id, {
+          kind: 'feedback',
+        });
+        await this.dispatcher.dispatch({
+          type: 'resident_feedback',
+          ticketId: pending.id,
+          residentId,
+          text,
+          verdict: verdict === 'unclear' ? null : verdict,
+        });
         return { routedAs: 'resident_feedback', ticketId: pending.id, verdict };
       }
     }
 
     // Answer to a clarifying question?
     const awaiting = await this.prisma.db.message.findFirst({
-      where: { residentId, status: 'CLARIFY', processedAt: { gte: new Date(Date.now() - CLARIFY_WINDOW_MS) } },
+      where: {
+        residentId,
+        status: 'CLARIFY',
+        processedAt: { gte: new Date(Date.now() - CLARIFY_WINDOW_MS) },
+      },
       orderBy: { createdAt: 'desc' },
     });
 
     const message = await this.prisma.db.message.create({
-      data: { residentId, text, normalizedText: normalizeText(text), clarifiesId: awaiting?.id ?? null },
+      data: {
+        residentId,
+        text,
+        normalizedText: normalizeText(text),
+        clarifiesId: awaiting?.id ?? null,
+      },
     });
-    if (awaiting) await this.prisma.db.message.update({ where: { id: awaiting.id }, data: { status: 'CLARIFIED' } });
-    await this.messaging.recordInbound(me, text, null, { messageId: message.id });
-    await this.dispatcher.dispatch({ type: 'inbound_message', messageId: message.id, clarifiesId: awaiting?.id ?? null });
-    return { routedAs: awaiting ? 'clarification_answer' : 'inbound_message', messageId: message.id };
+    if (awaiting)
+      await this.prisma.db.message.update({
+        where: { id: awaiting.id },
+        data: { status: 'CLARIFIED' },
+      });
+    await this.messaging.recordInbound(me, text, null, {
+      messageId: message.id,
+    });
+    await this.dispatcher.dispatch({
+      type: 'inbound_message',
+      messageId: message.id,
+      clarifiesId: awaiting?.id ?? null,
+    });
+    return {
+      routedAs: awaiting ? 'clarification_answer' : 'inbound_message',
+      messageId: message.id,
+    };
   }
 
   messageStatus(id: string) {
-    return this.prisma.db.message.findUnique({ where: { id }, select: { id: true, status: true, kind: true, ticketId: true, parseSource: true, parsed: true } });
+    return this.prisma.db.message.findUnique({
+      where: { id },
+      select: {
+        id: true,
+        status: true,
+        kind: true,
+        ticketId: true,
+        parseSource: true,
+        parsed: true,
+      },
+    });
   }
 }

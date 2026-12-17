@@ -5,7 +5,13 @@ import {
   OnModuleDestroy,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { Queue, QueueEvents, Worker, type Job, type WorkerOptions } from 'bullmq';
+import {
+  Queue,
+  QueueEvents,
+  Worker,
+  type Job,
+  type WorkerOptions,
+} from 'bullmq';
 import { Redis } from 'ioredis';
 import { QUEUES, type QueueName } from './queue-names.js';
 
@@ -32,7 +38,7 @@ export class QueueService implements OnApplicationBootstrap, OnModuleDestroy {
   private started = false;
   readonly workersEnabled: boolean;
 
-  constructor(private readonly config: ConfigService) {
+  constructor(config: ConfigService) {
     this.connection = new Redis(config.getOrThrow<string>('REDIS_URL'), {
       maxRetriesPerRequest: null,
     });
@@ -66,7 +72,11 @@ export class QueueService implements OnApplicationBootstrap, OnModuleDestroy {
     return e;
   }
 
-  registerWorker(name: QueueName, handler: Handler, opts: Partial<WorkerOptions> = {}) {
+  registerWorker(
+    name: QueueName,
+    handler: Handler,
+    opts: Partial<WorkerOptions> = {},
+  ) {
     const reg = { name, handler, opts };
     this.registrations.push(reg);
     if (this.started) this.start(reg);
@@ -89,9 +99,13 @@ export class QueueService implements OnApplicationBootstrap, OnModuleDestroy {
       ...opts,
     });
     worker.on('failed', (job, err) =>
-      this.log.warn(`[${name}] job ${job?.id} failed (attempt ${job?.attemptsMade}): ${err.message}`),
+      this.log.warn(
+        `[${name}] job ${job?.id} failed (attempt ${job?.attemptsMade}): ${err.message}`,
+      ),
     );
-    worker.on('error', (err) => this.log.error(`[${name}] worker error: ${err.message}`));
+    worker.on('error', (err) =>
+      this.log.error(`[${name}] worker error: ${err.message}`),
+    );
     this.workers.set(name, worker);
     this.log.log(`worker started: ${name}`);
   }
@@ -99,7 +113,14 @@ export class QueueService implements OnApplicationBootstrap, OnModuleDestroy {
   async counts() {
     const out: Record<string, Record<string, number>> = {};
     for (const [name, q] of this.queues)
-      out[name] = await q.getJobCounts('waiting', 'active', 'delayed', 'failed', 'completed', 'prioritized');
+      out[name] = await q.getJobCounts(
+        'waiting',
+        'active',
+        'delayed',
+        'failed',
+        'completed',
+        'prioritized',
+      );
     return out;
   }
 

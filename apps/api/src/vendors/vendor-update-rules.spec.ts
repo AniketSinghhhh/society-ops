@@ -2,7 +2,14 @@ import { parseEta, ruleParseVendorUpdate } from './vendor-update-rules.js';
 
 // 2:00 pm IST on 17 Dec 2026
 const now = new Date('2026-12-17T08:30:00Z');
-const ist = (d: Date) => d.toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', day: 'numeric', hour: 'numeric', minute: '2-digit', hour12: false });
+const ist = (d: Date) =>
+  d.toLocaleString('en-IN', {
+    timeZone: 'Asia/Kolkata',
+    day: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
+    hour12: false,
+  });
 
 describe('vendor update rules (fallback parser)', () => {
   it.each([
@@ -19,7 +26,10 @@ describe('vendor update rules (fallback parser)', () => {
   });
 
   it('flags updates that need the manager', () => {
-    expect(ruleParseVendorUpdate('access nahi mil raha terrace ka', now).needsManager).toBe(true);
+    expect(
+      ruleParseVendorUpdate('access nahi mil raha terrace ka', now)
+        .needsManager,
+    ).toBe(true);
   });
 
   it('never carries an ETA on a resolved update', () => {
@@ -29,8 +39,12 @@ describe('vendor update rules (fallback parser)', () => {
 
 describe('ETA parsing (IST)', () => {
   it('relative durations', () => {
-    expect(parseEta('2 ghante mein', now)!.getTime() - now.getTime()).toBe(2 * 3_600_000);
-    expect(parseEta('30 min', now)!.getTime() - now.getTime()).toBe(30 * 60_000);
+    expect(parseEta('2 ghante mein', now)!.getTime() - now.getTime()).toBe(
+      2 * 3_600_000,
+    );
+    expect(parseEta('30 min', now)!.getTime() - now.getTime()).toBe(
+      30 * 60_000,
+    );
   });
 
   it('tomorrow / day parts', () => {

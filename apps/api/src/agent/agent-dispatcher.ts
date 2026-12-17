@@ -12,10 +12,17 @@ import { eventRef, type AgentEvent } from './agent-events.js';
 export class AgentDispatcher {
   constructor(private readonly queues: QueueService) {}
 
-  async dispatch(event: AgentEvent, opts: { jobId?: string; priority?: number } = {}) {
+  async dispatch(
+    event: AgentEvent,
+    opts: { jobId?: string; priority?: number } = {},
+  ) {
     const ref = eventRef(event);
     return this.queues.queue(QUEUES.AGENT).add(event.type, event, {
-      jobId: opts.jobId ?? (event.type === 'inbound_message' ? `msg__${ref.messageId}` : undefined),
+      jobId:
+        opts.jobId ??
+        (event.type === 'inbound_message'
+          ? `msg__${ref.messageId}`
+          : undefined),
       priority: opts.priority,
       attempts: 3,
       backoff: { type: 'exponential', delay: 3000 },

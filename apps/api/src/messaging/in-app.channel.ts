@@ -1,6 +1,10 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service.js';
-import type { DeliveryReceipt, MessagingChannel, OutboundMessage } from './messaging-channel.js';
+import type {
+  DeliveryReceipt,
+  MessagingChannel,
+  OutboundMessage,
+} from './messaging-channel.js';
 
 /** Simulated WhatsApp: messages land in ChatMessage, which the web UI renders as chats. */
 @Injectable()

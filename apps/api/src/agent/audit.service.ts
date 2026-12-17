@@ -7,16 +7,19 @@ export type AuditKind = 'NODE' | 'TOOL' | 'LLM' | 'DECISION';
 export function sanitize(value: unknown, depth = 0): unknown {
   if (value === null || value === undefined) return value ?? null;
   if (value instanceof Date) return value.toISOString();
-  if (typeof value === 'string') return value.length > 600 ? `${value.slice(0, 600)}…` : value;
+  if (typeof value === 'string')
+    return value.length > 600 ? `${value.slice(0, 600)}…` : value;
   if (typeof value !== 'object') return value;
   if (depth > 5) return '[…]';
   if (Array.isArray(value)) {
-    if (value.length > 16 && value.every((v) => typeof v === 'number')) return `[vector(${value.length})]`;
+    if (value.length > 16 && value.every((v) => typeof v === 'number'))
+      return `[vector(${value.length})]`;
     return value.slice(0, 30).map((v) => sanitize(v, depth + 1));
   }
   const out: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
-    if (/embedding/i.test(k) && Array.isArray(v)) out[k] = `[vector(${v.length})]`;
+    if (/embedding/i.test(k) && Array.isArray(v))
+      out[k] = `[vector(${v.length})]`;
     else if (k === 'lockToken') continue;
     else out[k] = sanitize(v, depth + 1);
   }
@@ -29,20 +32,52 @@ export class AuditService {
 
   constructor(private readonly prisma: PrismaService) {}
 
-  startRun(trigger: string, ref: { ticketId?: string | null; messageId?: string | null }) {
-    return this.prisma.db.agentRun.create({ data: { trigger, ticketId: ref.ticketId ?? null, messageId: ref.messageId ?? null } });
+  startRun(
+    trigger: string,
+    ref: { ticketId?: string | null; messageId?: string | null },
+  ) {
+    return this.prisma.db.agentRun.create({
+      data: {
+        trigger,
+        ticketId: ref.ticketId ?? null,
+        messageId: ref.messageId ?? null,
+      },
+    });
   }
 
-  async finishRun(runId: string, status: 'DONE' | 'FAILED', outcome: string, ticketId?: string | null) {
+  async finishRun(
+    runId: string,
+    status: 'DONE' | 'FAILED',
+    outcome: string,
+    ticketId?: string | null,
+  ) {
     await this.prisma.db.agentRun.update({
       where: { id: runId },
-      data: { status, outcome: outcome.slice(0, 300), finishedAt: new Date(), ...(ticketId ? { ticketId } : {}) },
+      data: {
+        status,
+        outcome: outcome.slice(0, 300),
+        finishedAt: new Date(),
+        ...(ticketId ? { ticketId } : {}),
+      },
     });
     // Backfill the ticket id on entries logged before the ticket existed.
-    if (ticketId) await this.prisma.db.auditLog.updateMany({ where: { runId, ticketId: null }, data: { ticketId } });
+    if (ticketId)
+      await this.prisma.db.auditLog.updateMany({
+        where: { runId, ticketId: null },
+        data: { ticketId },
+      });
   }
 
-  async record(entry: { runId: string; ticketId?: string | null; kind: AuditKind; name: string; input?: unknown; output?: unknown; error?: string; durationMs?: number }) {
+  async record(entry: {
+    runId: string;
+    ticketId?: string | null;
+    kind: AuditKind;
+    name: string;
+    input?: unknown;
+    output?: unknown;
+    error?: string;
+    durationMs?: number;
+  }) {
     try {
       await this.prisma.db.auditLog.create({
         data: {
