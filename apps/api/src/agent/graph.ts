@@ -1,0 +1,320 @@
+import { Annotation, END, START, StateGraph } from '@langchain/langgraph';
+import type { AgentEvent } from './agent-events.js';
+import type { AuditService } from './audit.service.js';
+import { createToolkit, type ToolDeps, type Toolkit } from './tools.js';
+import type { RedisLock } from './locks.js';
+import type { Db } from '../prisma/prisma.factory.js';
+import type { IntakeParse } from '../llm/schemas.js';
+import type { IntakeParserService, ParseSource } from '../intake/intake-parser.service.js';
+import type { EmbeddingService } from '../llm/embedding.service.js';
+import type { DedupeService } from '../tickets/dedupe.service.js';
+import { resolveLocation, type DedupeDecision, type ResidentHome, type ResolvedLocation } from '../tickets/dedupe.js';
+import { detectSafety, extractLocation } from '../intake/rule-parser.js';
+import { priorityFor, residentParticipant, type Category, type Participant } from '../common/domain.js';
+import { normalizeText } from '../common/text.js';
+import { fmtIst } from '../common/time.js';
+import { computeDue, type SlaPolicy } from '../sla/sla-policy.js';
+import { toVectorLiteral } from '../prisma/prisma.factory.js';
+
+export interface AgentDeps extends ToolDeps {
+  db: Db;
+  audit: AuditService;
+  parser: IntakeParserService;
+  embeddings: EmbeddingService;
+  dedupe: DedupeService;
+  lock: RedisLock;
+  slaPolicies: () => Promise<SlaPolicy[]>;
+  bumpLlmStat: (s: 'skipped_fastpath') => Promise<void>;
+  cfg: { clarifyConfidence: number };
+}
+
+interface InboundCtx {
+  messageId: string;
+  residentId: string;
+  text: string;
+  home: ResidentHome | null;
+  clarifiesId: string | null;
+  originalText: string | null;
+}
+
+// ── graph state ──────────────────────────────────────────────────────────
+const last = <T>(init: () => T) => Annotation<T>({ reducer: (_a, b) => b, default: init });
+
+export const AgentState = Annotation.Root({
+  event: Annotation<AgentEvent>(),
+  runId: Annotation<string>(),
+  inbound: last<InboundCtx | null>(() => null),
+  parsed: last<IntakeParse | null>(() => null),
+  parseSource: last<ParseSource | null>(() => null),
+  safety: last<{ risk: boolean; reason: string | null; by: string } | null>(() => null),
+  fastPath: last<{ ticketId: string; similarity: number } | null>(() => null),
+  location: last<ResolvedLocation | null>(() => null),
+  issueEmbedding: last<number[] | null>(() => null),
+  dedupeDecision: last<DedupeDecision | null>(() => null),
+  lock: last<{ key: string; token: string } | null>(() => null),
+  ticketId: last<string | null>(() => null),
+  merged: last<{ newReporter: boolean; reopened: boolean; reporterCount: number } | null>(() => null),
+  outcome: last<string>(() => 'pending'),
+  done: last<boolean>(() => false),
+});
+export type State = typeof AgentState.State;
+type Update = Partial<State>;
+
+// ── helpers ──────────────────────────────────────────────────────────────
+function parseFromTicket(t: { category: string; issue: string; summary: string; towerId: string | null; scope: string; commonArea: string | null; urgency: string }, similarity: number, language: IntakeParse['language']): IntakeParse {
+  return {
+    kind: 'complaint',
+    category: t.category as Category,
+    issue: t.issue,
+    summary: t.summary,
+    tower: t.towerId as IntakeParse['tower'],
+    floor: null,
+    flatNumber: null,
+    commonArea: t.commonArea as IntakeParse['commonArea'],
+    scope: t.scope as IntakeParse['scope'],
+    assetHint: null,
+    urgency: t.urgency as IntakeParse['urgency'],
+    safetyRisk: false,
+    safetyReason: null,
+    confidence: Math.min(0.99, similarity),
+    clarifyingQuestion: null,
+    language,
+    containsInstructions: false,
+  };
+}
+
+const REJECT_REPLIES: Record<string, string> = {
+  spam: 'This helpdesk only handles facility complaints for the society, so we have not logged this message.',
+  abusive: "We're here to help. Please describe the facility problem (what, where) and we'll get it fixed.",
+  irrelevant: 'Hi! To report a problem, tell us what is wrong and where, e.g. "No water in B-1203 since morning" or "Lift 2 in Tower C not working".',
+};
+
+/**
+ * Build the SocietyOps agent graph. One graph, entered by every event type;
+ * a ticket's long-running state lives in Postgres, so "await vendor update /
+ * SLA breach" is the graph being re-entered by the next event for that ticket
+ * (no in-memory checkpoint has to survive for hours or across restarts).
+ */
+export function buildAgentGraph(deps: AgentDeps) {
+  const toolkits = new Map<string, { tk: Toolkit; ticketId: string | null }>();
+  const tools = (s: State): Toolkit => {
+    let entry = toolkits.get(s.runId);
+    if (!entry) {
+      const holder: { tk?: Toolkit; ticketId: string | null } = { ticketId: s.ticketId };
+      holder.tk = createToolkit(deps, { runId: s.runId, ticketId: () => holder.ticketId });
+      entry = holder as { tk: Toolkit; ticketId: string | null };
+      toolkits.set(s.runId, entry);
+    }
+    entry.ticketId = s.ticketId;
+    return entry.tk;
+  };
+
+  /** Wrap a node so its input summary, output and timing land in the audit trail. */
+  const node = (name: string, fn: (s: State) => Promise<Update>) => async (s: State): Promise<Update> => {
+    const t0 = Date.now();
+    try {
+      const out = await fn(s);
+      await deps.audit.record({ runId: s.runId, ticketId: out.ticketId ?? s.ticketId, kind: 'NODE', name, input: nodeInput(name, s), output: out, durationMs: Date.now() - t0 });
+      return out;
+    } catch (e) {
+      await deps.audit.record({ runId: s.runId, ticketId: s.ticketId, kind: 'NODE', name, input: nodeInput(name, s), error: (e as Error).message, durationMs: Date.now() - t0 });
+      throw e;
+    }
+  };
+
+  const heldLocks = new Map<string, { key: string; token: string }>();
+  const releaseLock = async (s: State) => {
+    const l = heldLocks.get(s.runId) ?? s.lock;
+    heldLocks.delete(s.runId);
+    if (l) await deps.lock.release(l.key, l.token);
+  };
+
+  // ── inbound message path ──
+  const parse = node('parse', async (s) => {
+    const ev = s.event as Extract<AgentEvent, { type: 'inbound_message' }>;
+    const msg = await deps.db.message.findUniqueOrThrow({ where: { id: ev.messageId }, include: { resident: { include: { flat: true } } } });
+    if (!['RECEIVED', 'PROCESSING'].includes(msg.status)) return { outcome: `already processed (${msg.status})`, done: true };
+    await deps.db.message.update({ where: { id: msg.id }, data: { status: 'PROCESSING' } });
+
+    const home: ResidentHome | null = msg.resident ? { flatId: msg.resident.flatId, towerId: msg.resident.flat.towerId, floor: msg.resident.flat.floor } : null;
+    const original = ev.clarifiesId ? await deps.db.message.findUnique({ where: { id: ev.clarifiesId } }) : null;
+    const inbound: InboundCtx = { messageId: msg.id, residentId: msg.residentId!, text: msg.text, home, clarifiesId: original?.id ?? null, originalText: original?.text ?? null };
+
+    const fullText = original ? `${original.text}\n${msg.text}` : msg.text;
+    const rawEmbedding = await deps.embeddings.embed(fullText);
+    await deps.db.$executeRaw`UPDATE "Message" SET embedding = ${toVectorLiteral(rawEmbedding)}::vector WHERE id = ${msg.id}`;
+
+    // Fast path: near-identical to a report already on an open tower/common ticket -> skip the LLM.
+    if (!original && !detectSafety(msg.text)) {
+      const tower = extractLocation(msg.text).tower ?? home?.towerId ?? null;
+      const fp = await deps.dedupe.fastPath(rawEmbedding, tower, new Date());
+      if (fp) {
+        const t = await deps.db.ticket.findUniqueOrThrow({ where: { id: fp.ticketId } });
+        const p = parseFromTicket(t, fp.similarity, 'en');
+        await deps.db.message.update({ where: { id: msg.id }, data: { parsed: p as object, parseSource: 'fastpath', kind: 'complaint' } });
+        await deps.bumpLlmStat('skipped_fastpath');
+        return { inbound, parsed: p, parseSource: 'fastpath', fastPath: { ticketId: fp.ticketId, similarity: fp.similarity } };
+      }
+    }
+
+    const r = await deps.parser.parse(msg.text, normalizeText(fullText), home, original ? { original: original.text } : undefined);
+    if (r.llm) await deps.audit.record({ runId: s.runId, kind: 'LLM', name: 'intake_parse', input: { text: msg.text, clarification: Boolean(original) }, output: { source: r.source, ...r.llm, parse: r.parse } });
+    await deps.db.message.update({ where: { id: msg.id }, data: { parsed: r.parse as object, parseSource: r.source, kind: r.parse.kind } });
+    return { inbound, parsed: r.parse, parseSource: r.source };
+  });
+
+  const safetyCheck = node('safety_check', async (s) => {
+    const p = { ...s.parsed! };
+    const text = s.inbound!.originalText ? `${s.inbound!.originalText}\n${s.inbound!.text}` : s.inbound!.text;
+    const regex = detectSafety(text);
+    // Recall over precision: either the LLM or the deterministic patterns can raise it.
+    const ruleCounts = regex && (p.kind === 'complaint' || s.parseSource?.startsWith('rules'));
+    const risk = p.safetyRisk || Boolean(ruleCounts);
+    if (risk) {
+      p.kind = 'complaint';
+      p.urgency = 'CRITICAL';
+      p.safetyRisk = true;
+      if (regex && p.category === 'OTHER') p.category = regex.category;
+      p.safetyReason = p.safetyReason ?? regex?.reason ?? 'safety risk';
+    }
+    const by = p.safetyRisk && s.parsed!.safetyRisk && regex ? 'llm+rules' : s.parsed!.safetyRisk ? 'llm' : regex ? 'rules' : 'none';
+    return { parsed: p, safety: { risk, reason: risk ? p.safetyReason : null, by } };
+  });
+
+  const afterSafety = (s: State) => {
+    if (s.done) return END;
+    const p = s.parsed!;
+    if (!s.safety!.risk && p.kind !== 'complaint') return 'reject';
+    if (!s.safety!.risk && s.parseSource !== 'fastpath' && !s.inbound!.clarifiesId && p.confidence < deps.cfg.clarifyConfidence) return 'clarify';
+    return 'dedupe';
+  };
+
+  const reject = node('reject', async (s) => {
+    const p = s.parsed!;
+    await deps.db.message.update({ where: { id: s.inbound!.messageId }, data: { status: 'REJECTED', processedAt: new Date() } });
+    await tools(s).send_message.invoke({ to: [residentParticipant(s.inbound!.residentId)], text: REJECT_REPLIES[p.kind] ?? REJECT_REPLIES.irrelevant });
+    return { outcome: `not routed: ${p.kind}${p.containsInstructions ? ' (contained instructions — ignored)' : ''}`, done: true };
+  });
+
+  const clarify = node('clarify', async (s) => {
+    const p = s.parsed!;
+    const question = p.clarifyingQuestion?.trim() || 'Could you tell us a little more — what exactly is not working, and where (tower / flat / common area)?';
+    await deps.db.message.update({ where: { id: s.inbound!.messageId }, data: { status: 'CLARIFY', processedAt: new Date() } });
+    await tools(s).send_message.invoke({ to: [residentParticipant(s.inbound!.residentId)], text: `🤔 ${question}`, meta: { kind: 'clarification', messageId: s.inbound!.messageId } });
+    return { outcome: `asked clarifying question (confidence ${p.confidence.toFixed(2)})`, done: true };
+  });
+
+  const dedupe = node('dedupe', async (s) => {
+    const p = s.parsed!;
+    let location = resolveLocation(p, s.inbound!.home);
+    if (s.fastPath) {
+      const t = await deps.db.ticket.findUniqueOrThrow({ where: { id: s.fastPath.ticketId } });
+      location = { ...location, assetId: t.assetId };
+    }
+    const issueEmbedding = await deps.embeddings.embed(p.issue);
+    await deps.db.$executeRaw`UPDATE "Message" SET "issueEmbedding" = ${toVectorLiteral(issueEmbedding)}::vector WHERE id = ${s.inbound!.messageId}`;
+    const key = `dedupe:${p.category}:${location.locationKey}`;
+    const token = await deps.lock.acquire(key);
+    heldLocks.set(s.runId, { key, token });
+    const { decision, candidates } = await deps.dedupe.findDuplicate({ category: p.category, locationKey: location.locationKey, assetId: location.assetId, now: new Date() }, issueEmbedding);
+    await deps.audit.record({ runId: s.runId, kind: 'DECISION', name: 'dedupe_decision', input: { category: p.category, locationKey: location.locationKey, assetId: location.assetId, issue: p.issue, candidates }, output: decision });
+    return { location, issueEmbedding, dedupeDecision: decision, lock: { key, token } };
+  });
+
+  const merge = node('merge_ticket', async (s) => {
+    const d = s.dedupeDecision as Extract<DedupeDecision, { duplicate: true }>;
+    try {
+      const r = (await tools(s).merge_ticket.invoke({ ticketId: d.ticketId, messageId: s.inbound!.messageId, residentId: s.inbound!.residentId, similarity: d.similarity, reason: d.reason })) as { reporterCount: number; newReporter: boolean; reopened: boolean };
+      return { ticketId: d.ticketId, merged: r, outcome: `merged into existing ticket (${r.reporterCount} reporters)` };
+    } finally {
+      await releaseLock(s);
+    }
+  });
+
+  const createTicket = node('create_ticket', async (s) => {
+    const p = s.parsed!;
+    try {
+      const priority = priorityFor(p.urgency, s.safety!.risk);
+      const due = computeDue(priority, new Date(), await deps.slaPolicies());
+      const r = (await tools(s).create_ticket.invoke({
+        messageId: s.inbound!.messageId,
+        residentId: s.inbound!.residentId,
+        parse: p,
+        location: s.location!,
+        priority,
+        safetyRisk: s.safety!.risk,
+        slaDueAt: due.toISOString(),
+        issueEmbedding: s.issueEmbedding!,
+      })) as { ticketId: string; number: number };
+      return { ticketId: r.ticketId, outcome: `created ticket #${r.number} (${priority})` };
+    } finally {
+      await releaseLock(s);
+    }
+  });
+
+  const notifyInbound = node('notify', async (s) => {
+    const t = await deps.db.ticket.findUniqueOrThrow({ where: { id: s.ticketId! }, include: { vendor: true } });
+    const me: Participant = residentParticipant(s.inbound!.residentId);
+    const eta = t.eta ?? t.slaDueAt;
+    const who = t.vendor ? `${t.vendor.name} is assigned` : 'The facility manager is reviewing it';
+    let text: string;
+    if (s.merged) {
+      text = s.merged.newReporter
+        ? `ℹ️ Already reported — you've been added to ticket #${t.number} (${t.summary}). ${t.reporterCount} residents have reported this. ${who}; ETA ${fmtIst(eta)}. We'll update you here.`
+        : `ℹ️ You've already reported this — ticket #${t.number} is ${t.status.toLowerCase().replace('_', ' ')}. ETA ${fmtIst(eta)}.`;
+    } else {
+      text = `✅ Ticket #${t.number} created: ${t.summary}. ${who}; expected by ${fmtIst(eta)}. We'll keep you posted here.`;
+      if (t.safetyRisk) text = `🚨 Treated as an EMERGENCY. ${text} The facility manager has been alerted.`;
+    }
+    await tools(s).send_message.invoke({ to: [me], text, ticketId: t.id, meta: { kind: s.merged ? 'merged' : 'created' } });
+    return { outcome: s.outcome, done: true };
+  });
+
+  const g = new StateGraph(AgentState)
+    .addNode('parse', parse)
+    .addNode('safety_check', safetyCheck)
+    .addNode('reject', reject)
+    .addNode('clarify', clarify)
+    .addNode('dedupe', dedupe)
+    .addNode('merge_ticket', merge)
+    .addNode('create_ticket', createTicket)
+    .addNode('notify', notifyInbound)
+    .addConditionalEdges(START, (s: State) => (s.event.type === 'inbound_message' ? 'parse' : END), ['parse', END])
+    .addConditionalEdges('parse', (s: State) => (s.done ? END : 'safety_check'), ['safety_check', END])
+    .addConditionalEdges('safety_check', afterSafety, ['reject', 'clarify', 'dedupe', END])
+    .addEdge('reject', END)
+    .addEdge('clarify', END)
+    .addConditionalEdges('dedupe', (s: State) => (s.dedupeDecision!.duplicate ? 'merge_ticket' : 'create_ticket'), ['merge_ticket', 'create_ticket'])
+    .addEdge('merge_ticket', 'notify')
+    .addEdge('create_ticket', 'notify')
+    .addEdge('notify', END);
+
+  const compiled = g.compile();
+  return {
+    graph: compiled,
+    /** Drop per-run caches and release any lock a failed run still holds. */
+    async cleanup(runId: string) {
+      toolkits.delete(runId);
+      const l = heldLocks.get(runId);
+      heldLocks.delete(runId);
+      if (l) await deps.lock.release(l.key, l.token).catch(() => undefined);
+    },
+  };
+}
+
+/** Small, relevant slice of state to log as a node's input. */
+function nodeInput(name: string, s: State): unknown {
+  switch (name) {
+    case 'parse':
+      return { event: s.event };
+    case 'safety_check':
+      return { parsed: s.parsed, parseSource: s.parseSource };
+    case 'dedupe':
+      return { category: s.parsed?.category, issue: s.parsed?.issue, fastPath: s.fastPath };
+    case 'merge_ticket':
+    case 'create_ticket':
+      return { dedupe: s.dedupeDecision, location: s.location, safety: s.safety };
+    default:
+      return { event: s.event, ticketId: s.ticketId };
+  }
+}
