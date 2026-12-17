@@ -61,7 +61,7 @@ export class TicketsService {
       await tx.ticketReporter.create({ data: { ticketId: t.id, residentId: input.residentId, messageId: input.messageId, isOriginal: true } });
       await tx.message.update({ where: { id: input.messageId }, data: { ticketId: t.id, status: 'TICKETED', processedAt: new Date() } });
       await tx.ticketEvent.create({
-        data: { ticketId: t.id, type: 'CREATED', actor: 'agent', data: { messageId: input.messageId, category: parse.category, priority: input.priority, safetyRisk: input.safetyRisk, locationKey: location.locationKey } },
+        data: { ticketId: t.id, type: 'CREATED', actor: 'agent', data: { messageId: input.messageId, category: parse.category, priority: input.priority, safetyRisk: input.safetyRisk, locationKey: location.locationKey, containsInstructions: parse.containsInstructions, language: parse.language } },
       });
       await tx.$executeRaw`UPDATE "Ticket" SET embedding = ${toVectorLiteral(input.issueEmbedding)}::vector WHERE id = ${t.id}`;
       return t;

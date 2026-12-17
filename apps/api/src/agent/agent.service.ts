@@ -103,6 +103,12 @@ export class AgentService implements OnModuleInit, OnApplicationBootstrap {
     }
   }
 
+  /** The compiled graph as Mermaid (rendered in the UI and README). */
+  async mermaid(): Promise<string> {
+    const g = await this.agent.graph.getGraphAsync({});
+    return g.drawMermaid({ withStyles: false });
+  }
+
   /** Retries exhausted: never drop a resident's message silently. */
   private async giveUp(event: AgentEvent, err: Error) {
     this.log.error(`agent gave up on ${event.type}: ${err.message}`);
