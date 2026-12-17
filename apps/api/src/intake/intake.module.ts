@@ -6,6 +6,6 @@ import { IntakeParserService } from './intake-parser.service.js';
 @Module({
   controllers: [IntakeController],
   providers: [IntakeService, IntakeParserService],
-  exports: [IntakeParserService],
+  exports: [IntakeParserService, IntakeService],
 })
 export class IntakeModule {}

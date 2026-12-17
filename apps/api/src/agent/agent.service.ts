@@ -15,6 +15,8 @@ import { LlmService } from '../llm/llm.service.js';
 import { DedupeService } from '../tickets/dedupe.service.js';
 import { TicketsService } from '../tickets/tickets.service.js';
 import { MessagingService } from '../messaging/messaging.service.js';
+import { RoutingService } from '../routing/routing.service.js';
+import { SlaService } from '../sla/sla.service.js';
 
 @Injectable()
 export class AgentService implements OnModuleInit, OnApplicationBootstrap {
@@ -33,12 +35,9 @@ export class AgentService implements OnModuleInit, OnApplicationBootstrap {
     private readonly dedupe: DedupeService,
     private readonly tickets: TicketsService,
     private readonly messaging: MessagingService,
+    private readonly routing: RoutingService,
+    private readonly sla: SlaService,
   ) {}
-
-  /** Extension point for routing/SLA deps (wired in their modules). */
-  protected extraDeps(): Partial<AgentDeps> {
-    return {};
-  }
 
   onModuleInit() {
     const deps: AgentDeps = {
@@ -53,7 +52,10 @@ export class AgentService implements OnModuleInit, OnApplicationBootstrap {
       slaPolicies: () => this.prisma.db.slaPolicy.findMany(),
       bumpLlmStat: (s) => this.llm.bump(s),
       cfg: { clarifyConfidence: this.config.get<number>('CLARIFY_CONFIDENCE') ?? 0.55 },
-      ...this.extraDeps(),
+      route: (t, text) => this.routing.route(t, text),
+      assignVendor: (a) => this.tickets.assign(a.ticketId, a.vendorId, a.reason, a.category),
+      scheduleSla: (a) => this.sla.schedule(a),
+      escalate: (a) => this.sla.escalate(a),
     };
     this.agent = buildAgentGraph(deps);
     this.queues.registerWorker(QUEUES.AGENT, (job) => this.process(job as Job<AgentEvent>), { concurrency: 4 });

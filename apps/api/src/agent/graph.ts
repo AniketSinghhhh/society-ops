@@ -15,6 +15,9 @@ import { normalizeText } from '../common/text.js';
 import { fmtIst } from '../common/time.js';
 import { computeDue, type SlaPolicy } from '../sla/sla-policy.js';
 import { toVectorLiteral } from '../prisma/prisma.factory.js';
+import { nextEscalation, policyFor } from '../sla/sla-policy.js';
+import type { RouteResult } from '../routing/routing.service.js';
+import { vendorParticipant } from '../common/domain.js';
 
 export interface AgentDeps extends ToolDeps {
   db: Db;
@@ -25,6 +28,7 @@ export interface AgentDeps extends ToolDeps {
   lock: RedisLock;
   slaPolicies: () => Promise<SlaPolicy[]>;
   bumpLlmStat: (s: 'skipped_fastpath') => Promise<void>;
+  route: (t: { category: string; summary: string; safetyRisk: boolean }, originalText: string) => Promise<RouteResult>;
   cfg: { clarifyConfidence: number };
 }
 
@@ -54,6 +58,7 @@ export const AgentState = Annotation.Root({
   lock: last<{ key: string; token: string } | null>(() => null),
   ticketId: last<string | null>(() => null),
   merged: last<{ newReporter: boolean; reopened: boolean; reporterCount: number } | null>(() => null),
+  routed: last<RouteResult | null>(() => null),
   outcome: last<string>(() => 'pending'),
   done: last<boolean>(() => false),
 });
@@ -225,7 +230,8 @@ export function buildAgentGraph(deps: AgentDeps) {
     const d = s.dedupeDecision as Extract<DedupeDecision, { duplicate: true }>;
     try {
       const r = (await tools(s).merge_ticket.invoke({ ticketId: d.ticketId, messageId: s.inbound!.messageId, residentId: s.inbound!.residentId, similarity: d.similarity, reason: d.reason })) as { reporterCount: number; newReporter: boolean; reopened: boolean };
-      return { ticketId: d.ticketId, merged: r, outcome: `merged into existing ticket (${r.reporterCount} reporters)` };
+      if (r.reopened) await reopenTicket(s, d.ticketId, 'a resident reported it again after it was marked resolved');
+      return { ticketId: d.ticketId, merged: r, outcome: `merged into existing ticket (${r.reporterCount} reporters)${r.reopened ? ', reopened' : ''}` };
     } finally {
       await releaseLock(s);
     }
@@ -252,6 +258,70 @@ export function buildAgentGraph(deps: AgentDeps) {
     }
   });
 
+  /** Resolved ticket reported again / resident says not fixed: back to the vendor with a fresh (shorter) SLA. */
+  const reopenTicket = async (s: State, ticketId: string, why: string) => {
+    const t = await deps.db.ticket.findUniqueOrThrow({ where: { id: ticketId }, include: { vendor: true } });
+    const policy = policyFor(t.priority, await deps.slaPolicies());
+    const due = new Date(Date.now() + (policy.resolveMinutes / 2) * 60_000);
+    await deps.db.ticket.update({ where: { id: ticketId }, data: { status: 'IN_PROGRESS', resolvedAt: null, slaDueAt: due } });
+    await tools(s).schedule_sla.invoke({ ticketId, kind: 'escalation', level: t.escalationLevel, at: due.toISOString() });
+    const to: Participant[] = ['manager', ...(t.vendorId ? [vendorParticipant(t.vendorId)] : [])];
+    await tools(s).send_message.invoke({ to, text: `↩️ Ticket #${t.number} (${t.summary}) REOPENED: ${why}. New target ${fmtIst(due)}.`, ticketId, meta: { kind: 'reopened' } });
+  };
+
+  const route = node('route', async (s) => {
+    const t = await deps.db.ticket.findUniqueOrThrow({ where: { id: s.ticketId! } });
+    const text = s.inbound!.originalText ? `${s.inbound!.originalText}\n${s.inbound!.text}` : s.inbound!.text;
+    const r = await deps.route({ category: t.category, summary: t.summary, safetyRisk: t.safetyRisk }, text);
+    if (r.llmUsed) await deps.audit.record({ runId: s.runId, ticketId: t.id, kind: 'LLM', name: 'category_pick', input: { category: t.category, summary: t.summary }, output: r.recategorised ?? { result: 'no confident category: manual triage' } });
+    const a = (await tools(s).assign_vendor.invoke({ ticketId: t.id, vendorId: r.vendorId, reason: r.reason, category: r.recategorised ? r.category : undefined })) as { vendorName: string | null };
+    if (r.vendorId) {
+      const card = `${t.safetyRisk ? '🚨 EMERGENCY ' : '🔧 New '}job #${t.number} [${t.priority}]: ${t.summary}.${t.flatId ? ` Flat ${t.flatId}.` : ''} Resolve by ${fmtIst(t.slaDueAt)}. Reply here with updates, e.g. "on the way", "parts aayenge kal", "done".`;
+      await tools(s).send_message.invoke({ to: [vendorParticipant(r.vendorId)], text: card, ticketId: t.id, meta: { kind: 'job', quickReplies: ['On the way', 'Parts aayenge kal', 'Done, fixed'] } });
+    } else {
+      await tools(s).send_message.invoke({ to: ['manager'], text: `🗂️ Needs triage: #${t.number} "${t.summary}" — ${r.reason}.`, ticketId: t.id, meta: { kind: 'triage' } });
+    }
+    return { routed: r, outcome: `${s.outcome}; ${a.vendorName ? `assigned to ${a.vendorName}` : 'needs manual triage'}` };
+  });
+
+  const escalateSafety = node('escalate_safety', async (s) => {
+    const t = await deps.db.ticket.findUniqueOrThrow({ where: { id: s.ticketId! } });
+    await tools(s).escalate.invoke({
+      ticketId: t.id,
+      level: 2,
+      target: 'MANAGER',
+      reason: `SAFETY — ${s.safety!.reason ?? 'safety risk'}; bypassed normal queue`,
+      alsoNotify: t.vendorId ? [vendorParticipant(t.vendorId)] : [],
+    });
+    return { outcome: `${s.outcome}; safety escalation sent to manager${t.vendorId ? ' + vendor' : ''}` };
+  });
+
+  const scheduleSla = node('schedule_sla', async (s) => {
+    const t = await deps.db.ticket.findUniqueOrThrow({ where: { id: s.ticketId! } });
+    await tools(s).schedule_sla.invoke({ ticketId: t.id, kind: 'escalation', level: t.escalationLevel, at: t.slaDueAt.toISOString() });
+    return {};
+  });
+
+  // ── SLA breach path ──
+  const handleBreach = node('sla_breach', async (s) => {
+    const ev = s.event as Extract<AgentEvent, { type: 'sla_breach' }>;
+    const t = await deps.db.ticket.findUnique({ where: { id: ev.ticketId } });
+    if (!t) return { outcome: 'ticket gone; timer ignored', done: true };
+    if (['RESOLVED', 'CLOSED'].includes(t.status)) return { outcome: `ticket ${t.status.toLowerCase()}; timer ignored`, done: true };
+    if (t.escalationLevel !== ev.level) return { outcome: `stale timer (level ${ev.level}, ticket at ${t.escalationLevel}); ignored`, done: true };
+    const policy = policyFor(t.priority, await deps.slaPolicies());
+    const step = nextEscalation(t.escalationLevel, policy);
+    if (!step) return { outcome: 'already at top of escalation chain', done: true };
+    await tools(s).escalate.invoke({ ticketId: t.id, level: step.level, target: step.target, reason: `SLA breached (target ${fmtIst(t.slaDueAt)})` });
+    if (step.nextAfterMin !== null)
+      await tools(s).schedule_sla.invoke({ ticketId: t.id, kind: 'escalation', level: step.level, at: new Date(Date.now() + step.nextAfterMin * 60_000).toISOString() });
+    if (step.target !== 'VENDOR') {
+      const reporters = await deps.tickets.reporterParticipants(t.id);
+      await tools(s).send_message.invoke({ to: reporters, text: `⏱️ Ticket #${t.number} (${t.summary}) is past its target time. It has been escalated to the ${step.target === 'MANAGER' ? 'facility manager' : 'RWA committee'}.`, ticketId: t.id, meta: { kind: 'escalation_notice' } });
+    }
+    return { ticketId: t.id, outcome: `escalated to level ${step.level} (${step.target})`, done: true };
+  });
+
   const notifyInbound = node('notify', async (s) => {
     const t = await deps.db.ticket.findUniqueOrThrow({ where: { id: s.ticketId! }, include: { vendor: true } });
     const me: Participant = residentParticipant(s.inbound!.residentId);
@@ -270,6 +340,17 @@ export function buildAgentGraph(deps: AgentDeps) {
     return { outcome: s.outcome, done: true };
   });
 
+  const entry = (s: State) => {
+    switch (s.event.type) {
+      case 'inbound_message':
+        return 'parse';
+      case 'sla_breach':
+        return 'sla_breach';
+      default:
+        return END;
+    }
+  };
+
   const g = new StateGraph(AgentState)
     .addNode('parse', parse)
     .addNode('safety_check', safetyCheck)
@@ -279,14 +360,22 @@ export function buildAgentGraph(deps: AgentDeps) {
     .addNode('merge_ticket', merge)
     .addNode('create_ticket', createTicket)
     .addNode('notify', notifyInbound)
-    .addConditionalEdges(START, (s: State) => (s.event.type === 'inbound_message' ? 'parse' : END), ['parse', END])
+    .addNode('route', route)
+    .addNode('escalate_safety', escalateSafety)
+    .addNode('schedule_sla', scheduleSla)
+    .addNode('sla_breach', handleBreach)
+    .addConditionalEdges(START, entry, ['parse', 'sla_breach', END])
     .addConditionalEdges('parse', (s: State) => (s.done ? END : 'safety_check'), ['safety_check', END])
     .addConditionalEdges('safety_check', afterSafety, ['reject', 'clarify', 'dedupe', END])
     .addEdge('reject', END)
     .addEdge('clarify', END)
     .addConditionalEdges('dedupe', (s: State) => (s.dedupeDecision!.duplicate ? 'merge_ticket' : 'create_ticket'), ['merge_ticket', 'create_ticket'])
     .addEdge('merge_ticket', 'notify')
-    .addEdge('create_ticket', 'notify')
+    .addEdge('create_ticket', 'route')
+    .addConditionalEdges('route', (s: State) => (s.safety?.risk ? 'escalate_safety' : 'schedule_sla'), ['escalate_safety', 'schedule_sla'])
+    .addEdge('escalate_safety', 'schedule_sla')
+    .addEdge('schedule_sla', 'notify')
+    .addEdge('sla_breach', END)
     .addEdge('notify', END);
 
   const compiled = g.compile();
