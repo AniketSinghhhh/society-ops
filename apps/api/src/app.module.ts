@@ -6,6 +6,11 @@ import { validateEnv } from './config/env.js';
 import { PrismaModule } from './prisma/prisma.module.js';
 import { QueuesModule } from './queues/queues.module.js';
 import { LlmModule } from './llm/llm.module.js';
+import { MessagingModule } from './messaging/messaging.module.js';
+import { TicketsModule } from './tickets/tickets.module.js';
+import { IntakeModule } from './intake/intake.module.js';
+import { AgentModule } from './agent/agent.module.js';
+import { AgentDispatchModule } from './agent/agent-dispatcher.js';
 
 export const { ObserveModule, ObserveInstrument } = createObserveModule();
 
@@ -23,6 +28,11 @@ export const { ObserveModule, ObserveInstrument } = createObserveModule();
     PrismaModule,
     QueuesModule,
     LlmModule,
+    MessagingModule,
+    AgentDispatchModule,
+    TicketsModule,
+    IntakeModule,
+    AgentModule,
   ],
   controllers: [AppController],
 })
