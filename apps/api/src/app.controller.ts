@@ -1,12 +1,23 @@
 import { Controller, Get } from '@nestjs/common';
-import { AppService } from './app.service.js';
+import { LlmService } from './llm/llm.service.js';
+import { EmbeddingService } from './llm/embedding.service.js';
+import { QueueService } from './queues/queue.service.js';
 
-@Controller()
+@Controller('system')
 export class AppController {
-  constructor(private readonly appService: AppService) {}
+  constructor(
+    private readonly llm: LlmService,
+    private readonly embeddings: EmbeddingService,
+    private readonly queues: QueueService,
+  ) {}
 
-  @Get()
-  getHello(): string {
-    return this.appService.getHello();
+  @Get('health')
+  async health() {
+    return {
+      status: 'ok',
+      llm: { ...this.llm.describe(), outage: await this.llm.getOutage(), stats: await this.llm.stats() },
+      embeddings: this.embeddings.stats(),
+      queues: await this.queues.counts(),
+    };
   }
 }
