@@ -15,7 +15,11 @@ export class AppController {
   async health() {
     return {
       status: 'ok',
-      llm: { ...this.llm.describe(), outage: await this.llm.getOutage(), stats: await this.llm.stats() },
+      llm: {
+        ...this.llm.describe(),
+        outage: await this.llm.getOutage(),
+        stats: await this.llm.stats(),
+      },
       embeddings: this.embeddings.stats(),
       queues: await this.queues.counts(),
     };

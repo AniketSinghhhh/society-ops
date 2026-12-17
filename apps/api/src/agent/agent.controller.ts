@@ -16,7 +16,13 @@ export class AgentController {
   }
 
   @Get('runs')
-  runs(@Query('ticketId') ticketId?: string, @Query('limit', { schema: z.coerce.number().int().min(1).max(200).optional() }) limit?: number) {
+  runs(
+    @Query('ticketId') ticketId?: string,
+    @Query('limit', {
+      schema: z.coerce.number().int().min(1).max(200).optional(),
+    })
+    limit?: number,
+  ) {
     return this.audit.runs({ ticketId, limit });
   }
 }

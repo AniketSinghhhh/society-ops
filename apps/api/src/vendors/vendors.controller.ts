@@ -2,7 +2,10 @@ import { Body, Controller, Get, HttpCode, Param, Post } from '@nestjs/common';
 import { z } from 'zod';
 import { VendorsService } from './vendors.service.js';
 
-const updateSchema = z.object({ text: z.string().trim().min(1).max(1000), ticketId: z.string().optional() });
+const updateSchema = z.object({
+  text: z.string().trim().min(1).max(1000),
+  ticketId: z.string().optional(),
+});
 
 @Controller('vendors')
 export class VendorsController {
@@ -15,7 +18,10 @@ export class VendorsController {
 
   @Post(':id/messages')
   @HttpCode(202)
-  message(@Param('id') id: string, @Body({ schema: updateSchema }) body: z.infer<typeof updateSchema>) {
+  message(
+    @Param('id') id: string,
+    @Body({ schema: updateSchema }) body: z.infer<typeof updateSchema>,
+  ) {
     return this.vendors.receive(id, body.text, body.ticketId);
   }
 }

@@ -32,15 +32,32 @@ export class DemoService {
 
   /** Fire `count` near-identical complaints from distinct residents of one tower, spread over `spreadSeconds`. */
   async burst(towerId: string, count: number, spreadSeconds: number) {
-    const residents = await this.prisma.db.resident.findMany({ where: { flat: { towerId } }, select: { id: true }, orderBy: { flatId: 'asc' } });
+    const residents = await this.prisma.db.resident.findMany({
+      where: { flat: { towerId } },
+      select: { id: true },
+      orderBy: { flatId: 'asc' },
+    });
     const pickedIdx = new Set<number>();
-    while (pickedIdx.size < Math.min(count, residents.length)) pickedIdx.add(Math.floor(Math.random() * residents.length));
+    while (pickedIdx.size < Math.min(count, residents.length))
+      pickedIdx.add(Math.floor(Math.random() * residents.length));
     const picked = [...pickedIdx].map((i) => residents[i].id);
     picked.forEach((residentId, i) => {
-      const text = BURST_VARIANTS[i % BURST_VARIANTS.length].replace('{T}', towerId);
-      const at = i === 0 ? 0 : Math.round((spreadSeconds * 1000 * i) / picked.length + Math.random() * 400);
+      const text = BURST_VARIANTS[i % BURST_VARIANTS.length].replace(
+        '{T}',
+        towerId,
+      );
+      const at =
+        i === 0
+          ? 0
+          : Math.round(
+              (spreadSeconds * 1000 * i) / picked.length + Math.random() * 400,
+            );
       setTimeout(() => {
-        this.intake.receive(residentId, text).catch((e: Error) => this.log.error(`burst message failed: ${e.message}`));
+        this.intake
+          .receive(residentId, text)
+          .catch((e: Error) =>
+            this.log.error(`burst message failed: ${e.message}`),
+          );
       }, at);
     });
     return { towerId, scheduled: picked.length, spreadSeconds };
@@ -48,7 +65,11 @@ export class DemoService {
 
   /** Clear live (non-historical) activity and pending jobs; keeps master data, history and the embedding cache. */
   async reset() {
-    for (const q of [QUEUES.SLA, QUEUES.AGENT, QUEUES.LLM]) await this.queues.queue(q).obliterate({ force: true }).catch(() => undefined);
+    for (const q of [QUEUES.SLA, QUEUES.AGENT, QUEUES.LLM])
+      await this.queues
+        .queue(q)
+        .obliterate({ force: true })
+        .catch(() => undefined);
     const db = this.prisma.db;
     await db.auditLog.deleteMany();
     await db.agentRun.deleteMany();

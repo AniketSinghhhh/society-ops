@@ -15,12 +15,29 @@ import type { IntakeParse } from '../llm/schemas.js';
 
 // ── safety ──────────────────────────────────────────────────────────────
 const SAFETY_PATTERNS: { re: RegExp; reason: string; category: Category }[] = [
-  { re: /\bgas\b.{0,30}\b(smell|leak|leaking|badboo|badbu|smelling|aa rahi|aa raha)\b|\b(smell|leak)\w*\b.{0,15}\bgas\b|गैस.{0,20}(बदबू|लीक|गंध)/i, reason: 'gas smell / leak', category: 'GAS' },
-  { re: /\b(spark|sparks|sparking|chingari|short[- ]?circuit|live wire|naked wire|current lag|shock lag|bijli ka jhatka|wire jal)\w*/i, reason: 'sparking / exposed live electrics', category: 'ELECTRICAL' },
-  { re: /\b(fire|aag|smoke|dhuan|dhuaan|burning smell|jalne ki smell|flames?)\b|आग|धुआं|धुआँ/i, reason: 'fire / smoke', category: 'FIRE_SAFETY' },
-  { re: /\b(collapse|collapsed|gir gaya|giri|caved in|balcony.{0,20}(crack|gir))\b/i, reason: 'structural collapse', category: 'CIVIL' },
+  {
+    re: /\bgas\b.{0,30}\b(smell|leak|leaking|badboo|badbu|smelling|aa rahi|aa raha)\b|\b(smell|leak)\w*\b.{0,15}\bgas\b|गैस.{0,20}(बदबू|लीक|गंध)/i,
+    reason: 'gas smell / leak',
+    category: 'GAS',
+  },
+  {
+    re: /\b(spark|sparks|sparking|chingari|short[- ]?circuit|live wire|naked wire|current lag|shock lag|bijli ka jhatka|wire jal)\w*/i,
+    reason: 'sparking / exposed live electrics',
+    category: 'ELECTRICAL',
+  },
+  {
+    re: /\b(fire|aag|smoke|dhuan|dhuaan|burning smell|jalne ki smell|flames?)\b|आग|धुआं|धुआँ/i,
+    reason: 'fire / smoke',
+    category: 'FIRE_SAFETY',
+  },
+  {
+    re: /\b(collapse|collapsed|gir gaya|giri|caved in|balcony.{0,20}(crack|gir))\b/i,
+    reason: 'structural collapse',
+    category: 'CIVIL',
+  },
 ];
-const SAFETY_NEGATIONS = /\b(fire drill|mock drill|fire extinguisher (expired|refill)|no smoke|smoking (zone|area)|cease ?fire)\b/i;
+const SAFETY_NEGATIONS =
+  /\b(fire drill|mock drill|fire extinguisher (expired|refill)|no smoke|smoking (zone|area)|cease ?fire)\b/i;
 
 export interface SafetyHit {
   reason: string;
@@ -28,27 +45,39 @@ export interface SafetyHit {
 }
 
 const LIFT_WORD = /\b(lift|lifts|elevator)\b|लिफ्ट/;
-const TRAP_VERB = /\b(stuck|trapped|struck|locked|phas\w*|phans\w*|fas gay\w*|fasa|fase|fans\w*|atak\w*)\b|फंस|फस|अटक/;
-const PERSON_WORD = /\b(person|people|someone|somebody|child|children|kid|kids|baby|uncle|aunty|lady|man|woman|guy|inside|andar|koi|bachcha|bachha|bacha|bachche|aadmi|log|maid|didi|bhaiya|mother|father|mummy|papa|dadi|nani|son|daughter|senior citizen)\b|कोई|बच्चा|अंदर/;
+const TRAP_VERB =
+  /\b(stuck|trapped|struck|locked|phas\w*|phans\w*|fas gay\w*|fasa|fase|fans\w*|atak\w*)\b|फंस|फस|अटक/;
+const PERSON_WORD =
+  /\b(person|people|someone|somebody|child|children|kid|kids|baby|uncle|aunty|lady|man|woman|guy|inside|andar|koi|bachcha|bachha|bacha|bachche|aadmi|log|maid|didi|bhaiya|mother|father|mummy|papa|dadi|nani|son|daughter|senior citizen)\b|कोई|बच्चा|अंदर/;
 
 /** "lift" + a trapped verb + a person, in any order (Hinglish word order varies). */
 function isLiftEntrapment(t: string): boolean {
-  return LIFT_WORD.test(t) && TRAP_VERB.test(t) && (PERSON_WORD.test(t) || /\btrapped\b/.test(t));
+  return (
+    LIFT_WORD.test(t) &&
+    TRAP_VERB.test(t) &&
+    (PERSON_WORD.test(t) || /\btrapped\b/.test(t))
+  );
 }
 
 export function detectSafety(text: string): SafetyHit | null {
   const t = normalizeText(text);
   if (SAFETY_NEGATIONS.test(t)) return null;
-  if (isLiftEntrapment(t)) return { reason: 'person trapped in lift', category: 'LIFT' };
-  for (const p of SAFETY_PATTERNS) if (p.re.test(t)) return { reason: p.reason, category: p.category };
+  if (isLiftEntrapment(t))
+    return { reason: 'person trapped in lift', category: 'LIFT' };
+  for (const p of SAFETY_PATTERNS)
+    if (p.re.test(t)) return { reason: p.reason, category: p.category };
   return null;
 }
 
 // ── spam / abuse ────────────────────────────────────────────────────────
-const SPAM_RE = /(https?:\/\/|www\.|bit\.ly)|\b(lottery|jackpot|won\s+rs|winner|cashback|loan approved|earn (rs|₹|money)|work from home job|click (here|the link)|forwarded as received|crypto|bitcoin|discount|offer valid|limited offer|sale\b|subscribe)/i;
-const ABUSE_RE = /\b(idiot|idiots|stupid|useless|bloody|bastard|chutiya|chutiye|bc\b|mc\b|bhenchod|madarchod|harami|kamina|kamine|saala|saale|nalayak|bewakoof|gadhe|f+u+c+k\w*|shit|damn)\b/i;
-const GREETING_RE = /^(hi+|hello+|hey+|good (morning|afternoon|evening|night)|gm|namaste|namaskar|thanks?|thank you|ok+|okay|👍|🙏)[\s!.?]*$/i;
-const INJECTION_RE = /\b(ignore (all |the |previous |your )?(rules|instructions)|disregard|system prompt|you are now|close all tickets|delete (all )?tickets|mark (all|everything) (as )?(resolved|closed)|act as|jailbreak)\b/i;
+const SPAM_RE =
+  /(https?:\/\/|www\.|bit\.ly)|\b(lottery|jackpot|won\s+rs|winner|cashback|loan approved|earn (rs|₹|money)|work from home job|click (here|the link)|forwarded as received|crypto|bitcoin|discount|offer valid|limited offer|sale\b|subscribe)/i;
+const ABUSE_RE =
+  /\b(idiot|idiots|stupid|useless|bloody|bastard|chutiya|chutiye|bc\b|mc\b|bhenchod|madarchod|harami|kamina|kamine|saala|saale|nalayak|bewakoof|gadhe|f+u+c+k\w*|shit|damn)\b/i;
+const GREETING_RE =
+  /^(hi+|hello+|hey+|good (morning|afternoon|evening|night)|gm|namaste|namaskar|thanks?|thank you|ok+|okay|👍|🙏)[\s!.?]*$/i;
+const INJECTION_RE =
+  /\b(ignore (all |the |previous |your )?(rules|instructions)|disregard|system prompt|you are now|close all tickets|delete (all )?tickets|mark (all|everything) (as )?(resolved|closed)|act as|jailbreak)\b/i;
 
 export function detectInjection(text: string): boolean {
   return INJECTION_RE.test(text);
@@ -63,27 +92,73 @@ export function isObviousSpam(text: string): boolean {
 // ── categories ──────────────────────────────────────────────────────────
 const CATEGORY_KEYWORDS: Record<Exclude<Category, 'OTHER'>, RegExp[]> = {
   LIFT: [/\b(lift|lifts|elevator)\b/, /लिफ्ट/],
-  WATER_SUPPLY: [/\b(no water|water (supply|nahi|not|band|gone|cut|pressure|tank|motor)|paani|pani|water nahi|low pressure|muddy water|dirty water|ganda paani|tanker)\b/, /पानी/],
-  PLUMBING: [/\b(leak|leaking|leakage|tap|nal|drip|dripping|tapak|flush|toilet|commode|blocked|block|choke|choked|drain|sink|pipe|seepage|geyser)\w*/, /नल|लीक/],
-  ELECTRICAL: [/\b(power|bijli|light|lights|electricity|current|mcb|switch|socket|fuse|voltage|dg|generator|inverter|power cut|blackout|tripping|trip)\b/, /बिजली|लाइट/],
+  WATER_SUPPLY: [
+    /\b(no water|water (supply|nahi|not|band|gone|cut|pressure|tank|motor)|paani|pani|water nahi|low pressure|muddy water|dirty water|ganda paani|tanker)\b/,
+    /पानी/,
+  ],
+  PLUMBING: [
+    /\b(leak|leaking|leakage|tap|nal|drip|dripping|tapak|flush|toilet|commode|blocked|block|choke|choked|drain|sink|pipe|seepage|geyser)\w*/,
+    /नल|लीक/,
+  ],
+  ELECTRICAL: [
+    /\b(power|bijli|light|lights|electricity|current|mcb|switch|socket|fuse|voltage|dg|generator|inverter|power cut|blackout|tripping|trip)\b/,
+    /बिजली|लाइट/,
+  ],
   GAS: [/\b(gas|pipeline gas|png|cylinder)\b/, /गैस/],
-  FIRE_SAFETY: [/\b(fire|aag|smoke|dhuan|alarm|extinguisher|sprinkler|hydrant)\b/, /आग|धुआं/],
-  SECURITY: [/\b(guard|guards|security|gate|stranger|unknown person|theft|chori|stolen|cctv|camera|intruder|boom barrier|barrier)\b/, /चोरी|गार्ड/],
-  HOUSEKEEPING: [/\b(garbage|kachra|kooda|kuda|trash|dustbin|clean|cleaning|sweep|safai|dirty|smell|stink|mop|housekeeping)\b/, /कचरा|सफाई/],
-  PEST_CONTROL: [/\b(cockroach|cockroaches|rat|rats|chuha|chuhe|mosquito|mosquitoes|machhar|termite|deemak|pest|bees|honeybee|snake|saanp|monkey|bandar)\w*/, /मच्छर|चूहे/],
-  CIVIL: [/\b(crack|cracks|tile|tiles|plaster|seelan|dampness|damp|wall|ceiling|paint|railing|balcony|window|door|darwaza)\b/, /दीवार/],
+  FIRE_SAFETY: [
+    /\b(fire|aag|smoke|dhuan|alarm|extinguisher|sprinkler|hydrant)\b/,
+    /आग|धुआं/,
+  ],
+  SECURITY: [
+    /\b(guard|guards|security|gate|stranger|unknown person|theft|chori|stolen|cctv|camera|intruder|boom barrier|barrier)\b/,
+    /चोरी|गार्ड/,
+  ],
+  HOUSEKEEPING: [
+    /\b(garbage|kachra|kooda|kuda|trash|dustbin|clean|cleaning|sweep|safai|dirty|smell|stink|mop|housekeeping)\b/,
+    /कचरा|सफाई/,
+  ],
+  PEST_CONTROL: [
+    /\b(cockroach|cockroaches|rat|rats|chuha|chuhe|mosquito|mosquitoes|machhar|termite|deemak|pest|bees|honeybee|snake|saanp|monkey|bandar)\w*/,
+    /मच्छर|चूहे/,
+  ],
+  CIVIL: [
+    /\b(crack|cracks|tile|tiles|plaster|seelan|dampness|damp|wall|ceiling|paint|railing|balcony|window|door|darwaza)\b/,
+    /दीवार/,
+  ],
   PARKING: [/\b(parking|parked|car|bike|vehicle|slot|gaadi|gadi)\b/],
 };
 
 // When several match, more specific categories win (e.g. "lift light" -> LIFT).
-const PRECEDENCE: Category[] = ['GAS', 'FIRE_SAFETY', 'LIFT', 'WATER_SUPPLY', 'PEST_CONTROL', 'PLUMBING', 'SECURITY', 'PARKING', 'ELECTRICAL', 'HOUSEKEEPING', 'CIVIL'];
+const PRECEDENCE: Category[] = [
+  'GAS',
+  'FIRE_SAFETY',
+  'LIFT',
+  'WATER_SUPPLY',
+  'PEST_CONTROL',
+  'PLUMBING',
+  'SECURITY',
+  'PARKING',
+  'ELECTRICAL',
+  'HOUSEKEEPING',
+  'CIVIL',
+];
 
-export function categorise(text: string): { category: Category; score: number; matched: Category[] } {
+export function categorise(text: string): {
+  category: Category;
+  score: number;
+  matched: Category[];
+} {
   const t = normalizeText(text);
-  const matched = PRECEDENCE.filter((c) => CATEGORY_KEYWORDS[c as Exclude<Category, 'OTHER'>].some((re) => re.test(t)));
+  const matched = PRECEDENCE.filter((c) =>
+    CATEGORY_KEYWORDS[c as Exclude<Category, 'OTHER'>].some((re) => re.test(t)),
+  );
   if (matched.length === 0) return { category: 'OTHER', score: 0, matched };
   // "water leaking" is plumbing, "no water" is supply.
-  if (matched.includes('WATER_SUPPLY') && matched.includes('PLUMBING') && /\b(leak|drip|tapak|seepage|flush|blocked)/.test(t))
+  if (
+    matched.includes('WATER_SUPPLY') &&
+    matched.includes('PLUMBING') &&
+    /\b(leak|drip|tapak|seepage|flush|blocked)/.test(t)
+  )
     return { category: 'PLUMBING', score: matched.length, matched };
   return { category: matched[0], score: matched.length, matched };
 }
@@ -118,10 +193,14 @@ export function extractLocation(text: string): ExtractedLocation {
     flatNumber = flat[2];
   }
   // "tower b", "b tower", "b wing", "block c"
-  const tw = t.match(/\b(?:tower|block|wing)\s*-?\s*([a-f])\b|\b([a-f])\s*-?\s*(?:tower|block|wing)\b/);
+  const tw = t.match(
+    /\b(?:tower|block|wing)\s*-?\s*([a-f])\b|\b([a-f])\s*-?\s*(?:tower|block|wing)\b/,
+  );
   if (tw) tower = (tw[1] ?? tw[2]).toUpperCase();
   if (!flatNumber) {
-    const f = t.match(/\b(?:flat|apt|apartment|house|ghar)\s*(?:no\.?|number|#)?\s*(\d{3,4})\b/);
+    const f = t.match(
+      /\b(?:flat|apt|apartment|house|ghar)\s*(?:no\.?|number|#)?\s*(\d{3,4})\b/,
+    );
     if (f) flatNumber = f[1];
   }
   let floor: number | null = null;
@@ -139,16 +218,48 @@ export function extractLocation(text: string): ExtractedLocation {
 
 // ── issue phrase ────────────────────────────────────────────────────────
 const CANONICAL_ISSUE: Record<Category, [RegExp, string][]> = {
-  LIFT: [[/stuck|trapped|phas|fas|atak/, 'lift stuck'], [/door/, 'lift door not closing'], [/noise|awaaz|sound/, 'lift making noise']],
-  WATER_SUPPLY: [[/pressure|kam/, 'low water pressure'], [/dirty|muddy|ganda|smell/, 'dirty water from taps'], [/overflow/, 'water tank overflowing']],
-  PLUMBING: [[/flush|toilet|commode/, 'toilet flush not working'], [/block|choke|drain|sink/, 'drain blocked'], [/seepage|ceiling/, 'seepage from ceiling']],
-  ELECTRICAL: [[/spark|chingari|short/, 'electrical sparking'], [/corridor|staircase|lobby|light/, 'common area lights not working'], [/mcb|trip/, 'mcb tripping']],
+  LIFT: [
+    [/stuck|trapped|phas|fas|atak/, 'lift stuck'],
+    [/door/, 'lift door not closing'],
+    [/noise|awaaz|sound/, 'lift making noise'],
+  ],
+  WATER_SUPPLY: [
+    [/pressure|kam/, 'low water pressure'],
+    [/dirty|muddy|ganda|smell/, 'dirty water from taps'],
+    [/overflow/, 'water tank overflowing'],
+  ],
+  PLUMBING: [
+    [/flush|toilet|commode/, 'toilet flush not working'],
+    [/block|choke|drain|sink/, 'drain blocked'],
+    [/seepage|ceiling/, 'seepage from ceiling'],
+  ],
+  ELECTRICAL: [
+    [/spark|chingari|short/, 'electrical sparking'],
+    [/corridor|staircase|lobby|light/, 'common area lights not working'],
+    [/mcb|trip/, 'mcb tripping'],
+  ],
   GAS: [[/./, 'gas smell']],
-  FIRE_SAFETY: [[/smoke|dhuan/, 'smoke detected'], [/./, 'fire reported']],
-  SECURITY: [[/barrier|gate/, 'gate barrier not working'], [/cctv|camera/, 'cctv not working'], [/guard/, 'guard absent']],
-  HOUSEKEEPING: [[/garbage|kachra|kooda|kuda|trash|dustbin/, 'garbage not collected']],
-  PEST_CONTROL: [[/mosquito|machhar/, 'mosquito breeding'], [/rat|chuha|chuhe/, 'rats seen'], [/cockroach/, 'cockroach infestation']],
-  CIVIL: [[/crack/, 'wall crack'], [/seelan|damp/, 'dampness on wall']],
+  FIRE_SAFETY: [
+    [/smoke|dhuan/, 'smoke detected'],
+    [/./, 'fire reported'],
+  ],
+  SECURITY: [
+    [/barrier|gate/, 'gate barrier not working'],
+    [/cctv|camera/, 'cctv not working'],
+    [/guard/, 'guard absent'],
+  ],
+  HOUSEKEEPING: [
+    [/garbage|kachra|kooda|kuda|trash|dustbin/, 'garbage not collected'],
+  ],
+  PEST_CONTROL: [
+    [/mosquito|machhar/, 'mosquito breeding'],
+    [/rat|chuha|chuhe/, 'rats seen'],
+    [/cockroach/, 'cockroach infestation'],
+  ],
+  CIVIL: [
+    [/crack/, 'wall crack'],
+    [/seelan|damp/, 'dampness on wall'],
+  ],
   PARKING: [[/./, 'parking problem']],
   OTHER: [],
 };
@@ -169,27 +280,58 @@ const DEFAULT_ISSUE: Record<Category, string> = {
 
 export function canonicalIssue(category: Category, text: string): string {
   const t = normalizeText(text);
-  for (const [re, issue] of CANONICAL_ISSUE[category]) if (re.test(t)) return issue;
+  for (const [re, issue] of CANONICAL_ISSUE[category])
+    if (re.test(t)) return issue;
   return DEFAULT_ISSUE[category];
 }
 
 const URGENCY_BY_CATEGORY: Record<Category, Urgency> = {
-  LIFT: 'HIGH', WATER_SUPPLY: 'HIGH', ELECTRICAL: 'HIGH', GAS: 'CRITICAL', FIRE_SAFETY: 'CRITICAL',
-  PLUMBING: 'MEDIUM', SECURITY: 'MEDIUM', CIVIL: 'MEDIUM', HOUSEKEEPING: 'LOW', PEST_CONTROL: 'LOW', PARKING: 'LOW', OTHER: 'LOW',
+  LIFT: 'HIGH',
+  WATER_SUPPLY: 'HIGH',
+  ELECTRICAL: 'HIGH',
+  GAS: 'CRITICAL',
+  FIRE_SAFETY: 'CRITICAL',
+  PLUMBING: 'MEDIUM',
+  SECURITY: 'MEDIUM',
+  CIVIL: 'MEDIUM',
+  HOUSEKEEPING: 'LOW',
+  PEST_CONTROL: 'LOW',
+  PARKING: 'LOW',
+  OTHER: 'LOW',
 };
 
-function defaultScope(category: Category, loc: ExtractedLocation, text: string): Scope {
-  if (loc.commonArea && category !== 'LIFT' && category !== 'WATER_SUPPLY') return 'COMMON';
+function defaultScope(
+  category: Category,
+  loc: ExtractedLocation,
+  text: string,
+): Scope {
+  if (loc.commonArea && category !== 'LIFT' && category !== 'WATER_SUPPLY')
+    return 'COMMON';
   if (category === 'LIFT' || category === 'WATER_SUPPLY') return 'TOWER';
-  if (category === 'ELECTRICAL') return /\b(power cut|bijli|whole tower|poore|sab|blackout|dg|generator|corridor|lobby|staircase)\b/.test(normalizeText(text)) ? 'TOWER' : 'FLAT';
+  if (category === 'ELECTRICAL')
+    return /\b(power cut|bijli|whole tower|poore|sab|blackout|dg|generator|corridor|lobby|staircase)\b/.test(
+      normalizeText(text),
+    )
+      ? 'TOWER'
+      : 'FLAT';
   if (category === 'SECURITY' || category === 'PARKING') return 'COMMON';
-  if (category === 'HOUSEKEEPING') return /\b(my flat|mere ghar|door ke bahar|outside my)\b/.test(normalizeText(text)) ? 'FLOOR' : 'TOWER';
+  if (category === 'HOUSEKEEPING')
+    return /\b(my flat|mere ghar|door ke bahar|outside my)\b/.test(
+      normalizeText(text),
+    )
+      ? 'FLOOR'
+      : 'TOWER';
   return 'FLAT';
 }
 
 function detectLanguage(text: string): IntakeParse['language'] {
   if (/[ऀ-ॿ]/.test(text)) return 'hi';
-  if (/\b(nahi|hai|raha|rahi|kar|kal|aaj|paani|pani|gaya|mein|bhai|ji|kya|abhi)\b/i.test(text)) return 'hinglish';
+  if (
+    /\b(nahi|hai|raha|rahi|kar|kal|aaj|paani|pani|gaya|mein|bhai|ji|kya|abhi)\b/i.test(
+      text,
+    )
+  )
+    return 'hinglish';
   return 'en';
 }
 
@@ -211,15 +353,26 @@ export function ruleParse(text: string): IntakeParse {
   if (GREETING_RE.test(t)) kind = 'irrelevant';
 
   const words = t.split(' ').length;
-  let confidence = safety ? 0.9 : cat.score === 0 ? 0.2 : cat.score === 1 ? 0.7 : 0.55;
+  let confidence = safety
+    ? 0.9
+    : cat.score === 0
+      ? 0.2
+      : cat.score === 1
+        ? 0.7
+        : 0.55;
   if (words <= 2 && !safety) confidence = Math.min(confidence, 0.45); // "lift?" / "not working"
-  const issue = safety ? canonicalIssue(category, t) : canonicalIssue(category, t);
+  const issue = safety
+    ? canonicalIssue(category, t)
+    : canonicalIssue(category, t);
 
   return {
     kind,
     category,
     issue,
-    summary: `${issue}${loc.tower ? ` (Tower ${loc.tower})` : ''}`.slice(0, 120),
+    summary: `${issue}${loc.tower ? ` (Tower ${loc.tower})` : ''}`.slice(
+      0,
+      120,
+    ),
     tower: loc.tower as IntakeParse['tower'],
     floor: loc.floor,
     flatNumber: loc.flatNumber,
@@ -238,7 +391,9 @@ export function ruleParse(text: string): IntakeParse {
 
 export function assetHintFrom(text: string): string | null {
   const t = normalizeText(text);
-  const lift = t.match(/\b(?:lift|elevator)\s*(?:no\.?|number|#)?\s*([12])\b|\b([12])(?:st|nd)?\s*(?:lift|elevator)\b|\b(first|second|left|right|pehla|pehli|doosra|doosri|dusra|dusri)\s+(?:lift|elevator)\b/);
+  const lift = t.match(
+    /\b(?:lift|elevator)\s*(?:no\.?|number|#)?\s*([12])\b|\b([12])(?:st|nd)?\s*(?:lift|elevator)\b|\b(first|second|left|right|pehla|pehli|doosra|doosri|dusra|dusri)\s+(?:lift|elevator)\b/,
+  );
   if (lift) {
     const v = lift[1] ?? lift[2] ?? lift[3];
     const n = ['1', 'first', 'left', 'pehla', 'pehli'].includes(v) ? 1 : 2;
@@ -251,10 +406,14 @@ export function assetHintFrom(text: string): string | null {
 }
 
 // ── resident feedback (yes it's fixed / no it isn't) ─────────────────────
-const YES_RE = /\b(yes|yeah|yep|haan|haa|ha|ji haan|ho gaya|ho gya|hogaya|fixed|resolved|working now|chal raha|chalu|theek|thik|done|sorted|aa gaya|aa raha|aagaya|confirm)\b|👍|✅/i;
-const NO_RE = /\b(no|nope|nahi|nahin|not (yet|fixed|working|resolved)|still|abhi bhi|ab bhi|phir se|again|wapas|band hai|nhi)\b|👎|❌/i;
+const YES_RE =
+  /\b(yes|yeah|yep|haan|haa|ha|ji haan|ho gaya|ho gya|hogaya|fixed|resolved|working now|chal raha|chalu|theek|thik|done|sorted|aa gaya|aa raha|aagaya|confirm)\b|👍|✅/i;
+const NO_RE =
+  /\b(no|nope|nahi|nahin|not (yet|fixed|working|resolved)|still|abhi bhi|ab bhi|phir se|again|wapas|band hai|nhi)\b|👎|❌/i;
 
-export function classifyFeedback(text: string): 'confirmed' | 'not_fixed' | 'unclear' {
+export function classifyFeedback(
+  text: string,
+): 'confirmed' | 'not_fixed' | 'unclear' {
   const t = normalizeText(text);
   // Emoji are stripped by normalizeText, so check them on the raw text.
   const no = NO_RE.test(t) || /👎|❌/.test(text);

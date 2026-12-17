@@ -1,5 +1,8 @@
 import { Embeddings, type EmbeddingsParams } from '@langchain/core/embeddings';
-import { pipeline, type FeatureExtractionPipeline } from '@huggingface/transformers';
+import {
+  pipeline,
+  type FeatureExtractionPipeline,
+} from '@huggingface/transformers';
 
 export interface LocalE5Params extends EmbeddingsParams {
   model: string;
@@ -36,7 +39,9 @@ export class LocalE5Embeddings extends Embeddings {
     const vectors = out.tolist() as number[][];
     for (const v of vectors)
       if (v.length !== this.params.dimensions)
-        throw new Error(`embedding has ${v.length} dims, expected ${this.params.dimensions}`);
+        throw new Error(
+          `embedding has ${v.length} dims, expected ${this.params.dimensions}`,
+        );
     return vectors;
   }
 
@@ -46,7 +51,9 @@ export class LocalE5Embeddings extends Embeddings {
 }
 
 export function cosine(a: number[], b: number[]): number {
-  let dot = 0, na = 0, nb = 0;
+  let dot = 0,
+    na = 0,
+    nb = 0;
   for (let i = 0; i < a.length; i++) {
     dot += a[i] * b[i];
     na += a[i] * a[i];

@@ -32,7 +32,12 @@ export class TicketsController {
   residents(@Query('towerId') towerId?: string) {
     return this.prisma.db.resident.findMany({
       where: towerId ? { flat: { towerId } } : undefined,
-      select: { id: true, name: true, flatId: true, flat: { select: { towerId: true, floor: true } } },
+      select: {
+        id: true,
+        name: true,
+        flatId: true,
+        flat: { select: { towerId: true, floor: true } },
+      },
       orderBy: { flatId: 'asc' },
     });
   }

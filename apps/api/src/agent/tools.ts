@@ -25,13 +25,17 @@ export interface ToolDeps {
   escalate?: (args: EscalateArgs) => Promise<unknown>;
 }
 
-const participant = z.string().regex(/^(resident:[\w-]+|vendor:[\w-]+|manager|committee)$/);
+const participant = z
+  .string()
+  .regex(/^(resident:[\w-]+|vendor:[\w-]+|manager|committee)$/);
 
 export const createTicketArgs = z.object({
   messageId: z.string(),
   residentId: z.string(),
   parse: z.custom<IntakeParse>((v) => typeof v === 'object' && v !== null),
-  location: z.custom<ResolvedLocation>((v) => typeof v === 'object' && v !== null),
+  location: z.custom<ResolvedLocation>(
+    (v) => typeof v === 'object' && v !== null,
+  ),
   priority: z.enum(PRIORITIES),
   safetyRisk: z.boolean(),
   slaDueAt: z.string().describe('ISO time'),
@@ -78,50 +82,127 @@ export const escalateArgs = z.object({
 });
 export type EscalateArgs = z.infer<typeof escalateArgs>;
 
-export function createToolkit(deps: ToolDeps, run: { runId: string; ticketId: () => string | null }) {
-  const audited = <S extends z.ZodType, R>(name: string, description: string, schema: S, fn: (args: z.infer<S>) => Promise<R>) =>
+export function createToolkit(
+  deps: ToolDeps,
+  run: { runId: string; ticketId: () => string | null },
+) {
+  const audited = <S extends z.ZodType, R>(
+    name: string,
+    description: string,
+    schema: S,
+    fn: (args: z.infer<S>) => Promise<R>,
+  ) =>
     tool(
       async (args: z.infer<S>) => {
         const t0 = Date.now();
         try {
           const out = await fn(args);
-          await deps.audit.record({ runId: run.runId, ticketId: (args as { ticketId?: string }).ticketId ?? run.ticketId(), kind: 'TOOL', name, input: args, output: out, durationMs: Date.now() - t0 });
+          await deps.audit.record({
+            runId: run.runId,
+            ticketId:
+              (args as { ticketId?: string }).ticketId ?? run.ticketId(),
+            kind: 'TOOL',
+            name,
+            input: args,
+            output: out,
+            durationMs: Date.now() - t0,
+          });
           return out;
         } catch (e) {
-          await deps.audit.record({ runId: run.runId, ticketId: run.ticketId(), kind: 'TOOL', name, input: args, error: (e as Error).message, durationMs: Date.now() - t0 });
+          await deps.audit.record({
+            runId: run.runId,
+            ticketId: run.ticketId(),
+            kind: 'TOOL',
+            name,
+            input: args,
+            error: (e as Error).message,
+            durationMs: Date.now() - t0,
+          });
           throw e;
         }
       },
       { name, description, schema: schema as unknown as z.ZodObject },
     );
 
-  const missing = (n: string) => () => Promise.reject(new Error(`${n} not wired`));
+  const missing = (n: string) => () =>
+    Promise.reject(new Error(`${n} not wired`));
 
   return {
-    create_ticket: audited('create_ticket', 'Create a new work order from a parsed complaint', createTicketArgs, async (a) => {
-      const t = await deps.tickets.create({
-        messageId: a.messageId,
-        residentId: a.residentId,
-        parse: a.parse,
-        location: a.location,
-        priority: a.priority,
-        safetyRisk: a.safetyRisk,
-        slaDueAt: new Date(a.slaDueAt),
-        issueEmbedding: a.issueEmbedding,
-      });
-      return { ticketId: t.id, number: t.number, status: t.status, slaDueAt: t.slaDueAt };
-    }),
-    merge_ticket: audited('merge_ticket', 'Attach a duplicate report to an existing open ticket', mergeTicketArgs, async (a) => {
-      const r = await deps.tickets.merge(a.ticketId, a.residentId, a.messageId, a.similarity, a.reason);
-      return { ticketId: r.ticket.id, number: r.ticket.number, reporterCount: r.ticket.reporterCount, newReporter: r.newReporter, reopened: r.reopened };
-    }),
-    send_message: audited('send_message', 'Send a message to residents, a vendor, the manager or the committee', sendMessageArgs, async (a) => {
-      const receipts = await deps.messaging.sendMany(a.to as Parameters<MessagingService['sendMany']>[0], a.text, { ticketId: a.ticketId ?? null, meta: a.meta });
-      return { delivered: receipts.length, channel: receipts[0]?.channel };
-    }),
-    assign_vendor: audited('assign_vendor', 'Assign the ticket to a vendor (or mark for manual triage)', assignVendorArgs, deps.assignVendor ?? missing('assign_vendor')),
-    schedule_sla: audited('schedule_sla', 'Schedule an SLA escalation or auto-close timer', scheduleSlaArgs, deps.scheduleSla ?? missing('schedule_sla')),
-    escalate: audited('escalate', 'Escalate a ticket up the chain (vendor -> manager -> committee)', escalateArgs, deps.escalate ?? missing('escalate')),
+    create_ticket: audited(
+      'create_ticket',
+      'Create a new work order from a parsed complaint',
+      createTicketArgs,
+      async (a) => {
+        const t = await deps.tickets.create({
+          messageId: a.messageId,
+          residentId: a.residentId,
+          parse: a.parse,
+          location: a.location,
+          priority: a.priority,
+          safetyRisk: a.safetyRisk,
+          slaDueAt: new Date(a.slaDueAt),
+          issueEmbedding: a.issueEmbedding,
+        });
+        return {
+          ticketId: t.id,
+          number: t.number,
+          status: t.status,
+          slaDueAt: t.slaDueAt,
+        };
+      },
+    ),
+    merge_ticket: audited(
+      'merge_ticket',
+      'Attach a duplicate report to an existing open ticket',
+      mergeTicketArgs,
+      async (a) => {
+        const r = await deps.tickets.merge(
+          a.ticketId,
+          a.residentId,
+          a.messageId,
+          a.similarity,
+          a.reason,
+        );
+        return {
+          ticketId: r.ticket.id,
+          number: r.ticket.number,
+          reporterCount: r.ticket.reporterCount,
+          newReporter: r.newReporter,
+          reopened: r.reopened,
+        };
+      },
+    ),
+    send_message: audited(
+      'send_message',
+      'Send a message to residents, a vendor, the manager or the committee',
+      sendMessageArgs,
+      async (a) => {
+        const receipts = await deps.messaging.sendMany(
+          a.to as Parameters<MessagingService['sendMany']>[0],
+          a.text,
+          { ticketId: a.ticketId ?? null, meta: a.meta },
+        );
+        return { delivered: receipts.length, channel: receipts[0]?.channel };
+      },
+    ),
+    assign_vendor: audited(
+      'assign_vendor',
+      'Assign the ticket to a vendor (or mark for manual triage)',
+      assignVendorArgs,
+      deps.assignVendor ?? missing('assign_vendor'),
+    ),
+    schedule_sla: audited(
+      'schedule_sla',
+      'Schedule an SLA escalation or auto-close timer',
+      scheduleSlaArgs,
+      deps.scheduleSla ?? missing('schedule_sla'),
+    ),
+    escalate: audited(
+      'escalate',
+      'Escalate a ticket up the chain (vendor -> manager -> committee)',
+      escalateArgs,
+      deps.escalate ?? missing('escalate'),
+    ),
   };
 }
 

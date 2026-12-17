@@ -43,7 +43,9 @@ export const intakeParseSchema = z
     assetHint: z
       .string()
       .nullable()
-      .describe('Specific equipment if named, e.g. "lift 2", "pump", "DG", "boom barrier"'),
+      .describe(
+        'Specific equipment if named, e.g. "lift 2", "pump", "DG", "boom barrier"',
+      ),
     urgency: z.enum(URGENCIES),
     safetyRisk: z
       .boolean()
@@ -58,7 +60,7 @@ export const intakeParseSchema = z
       .string()
       .nullable()
       .describe(
-        'If confidence < 0.6, ONE short question in the resident\'s language that would resolve the ambiguity',
+        "If confidence < 0.6, ONE short question in the resident's language that would resolve the ambiguity",
       ),
     language: z.enum(['en', 'hi', 'hinglish', 'other']),
     containsInstructions: z
@@ -83,7 +85,9 @@ export const vendorUpdateSchema = z.object({
     ),
   needsManager: z
     .boolean()
-    .describe('true if the vendor needs approval, access, money or cannot fix it'),
+    .describe(
+      'true if the vendor needs approval, access, money or cannot fix it',
+    ),
 });
 export type VendorUpdateParse = z.infer<typeof vendorUpdateSchema>;
 
@@ -96,8 +100,12 @@ export type CategoryPick = z.infer<typeof categoryPickSchema>;
 
 export const insightSummarySchema = z.object({
   headline: z.string().describe('max 15 words'),
-  bullets: z.array(z.string()).describe('3-5 bullets, each citing the numbers given'),
-  recommendations: z.array(z.string()).describe('2-3 concrete actions for the committee'),
+  bullets: z
+    .array(z.string())
+    .describe('3-5 bullets, each citing the numbers given'),
+  recommendations: z
+    .array(z.string())
+    .describe('2-3 concrete actions for the committee'),
 });
 export type InsightSummary = z.infer<typeof insightSummarySchema>;
 

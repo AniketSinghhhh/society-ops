@@ -23,7 +23,8 @@
     "postinstall": "prisma skills sync || exit 0",
     "seed": "tsx --env-file=.env prisma/seed.ts",
     "prisma:migrate": "prisma migrate deploy",
-    "prisma:generate": "prisma generate"
+    "prisma:generate": "prisma generate",
+    "eval": "tsx --env-file=.env eval/run-eval.ts"
   },
   "dependencies": {
     "@huggingface/transformers": "^4.3.2",

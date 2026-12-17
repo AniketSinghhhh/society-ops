@@ -1,7 +1,12 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { toVectorLiteral } from '../prisma/prisma.factory.js';
-import { residentParticipant, type Participant, type Priority, OPEN_STATUSES } from '../common/domain.js';
+import {
+  residentParticipant,
+  type Participant,
+  type Priority,
+  OPEN_STATUSES,
+} from '../common/domain.js';
 import type { IntakeParse } from '../llm/schemas.js';
 import type { ResolvedLocation } from './dedupe.js';
 
@@ -19,11 +24,17 @@ export interface CreateTicketInput {
 const AREA_LABEL = (a: string) => a.toLowerCase().replace(/_/g, ' ');
 
 /** Tower/common tickets get a location-level title (the first reporter's flat is irrelevant); flat tickets keep the parsed summary. */
-export function ticketSummary(parse: Pick<IntakeParse, 'issue' | 'summary'>, loc: Pick<ResolvedLocation, 'scope' | 'towerId' | 'commonArea' | 'floor'>): string {
+export function ticketSummary(
+  parse: Pick<IntakeParse, 'issue' | 'summary'>,
+  loc: Pick<ResolvedLocation, 'scope' | 'towerId' | 'commonArea' | 'floor'>,
+): string {
   const issue = parse.issue.charAt(0).toUpperCase() + parse.issue.slice(1);
-  if (loc.scope === 'TOWER' && loc.towerId) return `${issue} — Tower ${loc.towerId}`;
-  if (loc.scope === 'FLOOR' && loc.towerId) return `${issue} — Tower ${loc.towerId}, floor ${loc.floor ?? '?'}`;
-  if (loc.scope === 'COMMON') return `${issue} — ${AREA_LABEL(loc.commonArea ?? 'common area')}`;
+  if (loc.scope === 'TOWER' && loc.towerId)
+    return `${issue} — Tower ${loc.towerId}`;
+  if (loc.scope === 'FLOOR' && loc.towerId)
+    return `${issue} — Tower ${loc.towerId}, floor ${loc.floor ?? '?'}`;
+  if (loc.scope === 'COMMON')
+    return `${issue} — ${AREA_LABEL(loc.commonArea ?? 'common area')}`;
   return parse.summary.replace(/[.\s]+$/, '').slice(0, 240);
 }
 
@@ -58,10 +69,33 @@ export class TicketsService {
           reporterCount: 1,
         },
       });
-      await tx.ticketReporter.create({ data: { ticketId: t.id, residentId: input.residentId, messageId: input.messageId, isOriginal: true } });
-      await tx.message.update({ where: { id: input.messageId }, data: { ticketId: t.id, status: 'TICKETED', processedAt: new Date() } });
+      await tx.ticketReporter.create({
+        data: {
+          ticketId: t.id,
+          residentId: input.residentId,
+          messageId: input.messageId,
+          isOriginal: true,
+        },
+      });
+      await tx.message.update({
+        where: { id: input.messageId },
+        data: { ticketId: t.id, status: 'TICKETED', processedAt: new Date() },
+      });
       await tx.ticketEvent.create({
-        data: { ticketId: t.id, type: 'CREATED', actor: 'agent', data: { messageId: input.messageId, category: parse.category, priority: input.priority, safetyRisk: input.safetyRisk, locationKey: location.locationKey, containsInstructions: parse.containsInstructions, language: parse.language } },
+        data: {
+          ticketId: t.id,
+          type: 'CREATED',
+          actor: 'agent',
+          data: {
+            messageId: input.messageId,
+            category: parse.category,
+            priority: input.priority,
+            safetyRisk: input.safetyRisk,
+            locationKey: location.locationKey,
+            containsInstructions: parse.containsInstructions,
+            language: parse.language,
+          },
+        },
       });
       await tx.$executeRaw`UPDATE "Ticket" SET embedding = ${toVectorLiteral(input.issueEmbedding)}::vector WHERE id = ${t.id}`;
       return t;
@@ -70,11 +104,24 @@ export class TicketsService {
   }
 
   /** Attach a duplicate report. Returns whether the resident is a new reporter and whether the ticket reopened. */
-  async merge(ticketId: string, residentId: string, messageId: string, similarity: number, reason: string) {
+  async merge(
+    ticketId: string,
+    residentId: string,
+    messageId: string,
+    similarity: number,
+    reason: string,
+  ) {
     return this.db.$transaction(async (tx) => {
-      const existing = await tx.ticketReporter.findUnique({ where: { ticketId_residentId: { ticketId, residentId } } });
-      if (!existing) await tx.ticketReporter.create({ data: { ticketId, residentId, messageId } });
-      const before = await tx.ticket.findUniqueOrThrow({ where: { id: ticketId } });
+      const existing = await tx.ticketReporter.findUnique({
+        where: { ticketId_residentId: { ticketId, residentId } },
+      });
+      if (!existing)
+        await tx.ticketReporter.create({
+          data: { ticketId, residentId, messageId },
+        });
+      const before = await tx.ticket.findUniqueOrThrow({
+        where: { id: ticketId },
+      });
       const reopened = before.status === 'RESOLVED';
       const ticket = await tx.ticket.update({
         where: { id: ticketId },
@@ -85,30 +132,93 @@ export class TicketsService {
         },
         include: { vendor: true },
       });
-      await tx.message.update({ where: { id: messageId }, data: { ticketId, status: 'MERGED', similarity, processedAt: new Date() } });
-      await tx.ticketEvent.create({ data: { ticketId, type: 'MERGED', actor: 'agent', data: { messageId, residentId, similarity, reason, newReporter: !existing } } });
-      if (reopened) await tx.ticketEvent.create({ data: { ticketId, type: 'REOPENED', actor: `resident:${residentId}`, data: { messageId, reason: 'reported again after resolution' } } });
+      await tx.message.update({
+        where: { id: messageId },
+        data: {
+          ticketId,
+          status: 'MERGED',
+          similarity,
+          processedAt: new Date(),
+        },
+      });
+      await tx.ticketEvent.create({
+        data: {
+          ticketId,
+          type: 'MERGED',
+          actor: 'agent',
+          data: {
+            messageId,
+            residentId,
+            similarity,
+            reason,
+            newReporter: !existing,
+          },
+        },
+      });
+      if (reopened)
+        await tx.ticketEvent.create({
+          data: {
+            ticketId,
+            type: 'REOPENED',
+            actor: `resident:${residentId}`,
+            data: { messageId, reason: 'reported again after resolution' },
+          },
+        });
       return { ticket, newReporter: !existing, reopened };
     });
   }
 
   /** assign_vendor tool. vendorId null = needs manual triage by the facility manager. */
-  async assign(ticketId: string, vendorId: string | null, reason: string, category?: string) {
+  async assign(
+    ticketId: string,
+    vendorId: string | null,
+    reason: string,
+    category?: string,
+  ) {
     const t = await this.db.ticket.update({
       where: { id: ticketId },
-      data: { vendorId, status: vendorId ? 'ASSIGNED' : 'NEEDS_TRIAGE', routingReason: reason, ...(category ? { category } : {}) },
+      data: {
+        vendorId,
+        status: vendorId ? 'ASSIGNED' : 'NEEDS_TRIAGE',
+        routingReason: reason,
+        ...(category ? { category } : {}),
+      },
       include: { vendor: true },
     });
-    await this.addEvent(ticketId, vendorId ? 'ASSIGNED' : 'NEEDS_TRIAGE', 'agent', { vendorId, reason, category: category ?? null });
-    return { ticketId, vendorId, vendorName: t.vendor?.name ?? null, status: t.status };
+    await this.addEvent(
+      ticketId,
+      vendorId ? 'ASSIGNED' : 'NEEDS_TRIAGE',
+      'agent',
+      { vendorId, reason, category: category ?? null },
+    );
+    return {
+      ticketId,
+      vendorId,
+      vendorName: t.vendor?.name ?? null,
+      status: t.status,
+    };
   }
 
-  addEvent(ticketId: string, type: string, actor: string, data?: Record<string, unknown>) {
-    return this.db.ticketEvent.create({ data: { ticketId, type, actor, data: data as object | undefined } });
+  addEvent(
+    ticketId: string,
+    type: string,
+    actor: string,
+    data?: Record<string, unknown>,
+  ) {
+    return this.db.ticketEvent.create({
+      data: { ticketId, type, actor, data: data as object | undefined },
+    });
   }
 
-  update(id: string, data: Parameters<PrismaService['db']['ticket']['update']>[0]['data']) {
-    return this.db.ticket.update({ where: { id }, data, include: { vendor: true } });
+  update(
+    id: string,
+    data: Parameters<PrismaService['db']['ticket']['update']>[0]['data'],
+  ) {
+    return this.db.ticket.update({
+      where: { id },
+      data,
+      include: { vendor: true },
+    });
   }
 
   async get(id: string) {
@@ -117,9 +227,25 @@ export class TicketsService {
       include: {
         vendor: true,
         asset: true,
-        reporters: { include: { resident: { select: { id: true, name: true, flatId: true } } }, orderBy: { createdAt: 'asc' } },
+        reporters: {
+          include: {
+            resident: { select: { id: true, name: true, flatId: true } },
+          },
+          orderBy: { createdAt: 'asc' },
+        },
         events: { orderBy: { createdAt: 'asc' } },
-        messages: { select: { id: true, text: true, createdAt: true, residentId: true, status: true, similarity: true, parseSource: true }, orderBy: { createdAt: 'asc' } },
+        messages: {
+          select: {
+            id: true,
+            text: true,
+            createdAt: true,
+            residentId: true,
+            status: true,
+            similarity: true,
+            parseSource: true,
+          },
+          orderBy: { createdAt: 'asc' },
+        },
       },
     });
     if (!t) throw new NotFoundException(`ticket ${id} not found`);
@@ -127,16 +253,31 @@ export class TicketsService {
   }
 
   getOrThrow(id: string) {
-    return this.db.ticket.findUniqueOrThrow({ where: { id }, include: { vendor: true } });
+    return this.db.ticket.findUniqueOrThrow({
+      where: { id },
+      include: { vendor: true },
+    });
   }
 
-  list(filter: { status?: string; vendorId?: string; residentId?: string; includeClosed?: boolean; includeHistorical?: boolean }) {
+  list(filter: {
+    status?: string;
+    vendorId?: string;
+    residentId?: string;
+    includeClosed?: boolean;
+    includeHistorical?: boolean;
+  }) {
     return this.db.ticket.findMany({
       where: {
         isHistorical: filter.includeHistorical ? undefined : false,
-        status: filter.status ? filter.status : filter.includeClosed ? undefined : { not: 'CLOSED' },
+        status: filter.status
+          ? filter.status
+          : filter.includeClosed
+            ? undefined
+            : { not: 'CLOSED' },
         vendorId: filter.vendorId,
-        reporters: filter.residentId ? { some: { residentId: filter.residentId } } : undefined,
+        reporters: filter.residentId
+          ? { some: { residentId: filter.residentId } }
+          : undefined,
       },
       include: { vendor: { select: { id: true, name: true } } },
       orderBy: [{ createdAt: 'desc' }],
@@ -145,7 +286,10 @@ export class TicketsService {
   }
 
   async reporterParticipants(ticketId: string): Promise<Participant[]> {
-    const rs = await this.db.ticketReporter.findMany({ where: { ticketId }, select: { residentId: true } });
+    const rs = await this.db.ticketReporter.findMany({
+      where: { ticketId },
+      select: { residentId: true },
+    });
     return rs.map((r) => residentParticipant(r.residentId));
   }
 

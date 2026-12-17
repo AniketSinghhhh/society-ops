@@ -17,7 +17,11 @@ export class IntakeController {
   @Post('messages')
   @HttpCode(202)
   receive(@Body({ schema: inboundSchema }) body: Inbound) {
-    return this.intake.receive(body.residentId, body.text, body.replyToTicketId);
+    return this.intake.receive(
+      body.residentId,
+      body.text,
+      body.replyToTicketId,
+    );
   }
 
   @Get('messages/:id')

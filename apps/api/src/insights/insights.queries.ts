@@ -44,7 +44,11 @@ export interface Volume {
   byCategoryLast7: { category: string; tickets: number }[];
 }
 
-export async function recurringFailures(db: Db, windowDays: number, minFailures: number): Promise<RecurringFailure[]> {
+export async function recurringFailures(
+  db: Db,
+  windowDays: number,
+  minFailures: number,
+): Promise<RecurringFailure[]> {
   const rows = await db.$queryRawUnsafe<any[]>(
     `SELECT a.id AS "assetId", a.name AS "assetName", a.type AS "assetType", a."towerId",
             count(*)::int AS failures, min(t."createdAt") AS "firstAt", max(t."createdAt") AS "lastAt",
@@ -61,7 +65,11 @@ export async function recurringFailures(db: Db, windowDays: number, minFailures:
 }
 
 /** Same tower + category recurring without a specific asset (e.g. Tower C water). */
-export async function hotspots(db: Db, windowDays: number, minTickets: number): Promise<Hotspot[]> {
+export async function hotspots(
+  db: Db,
+  windowDays: number,
+  minTickets: number,
+): Promise<Hotspot[]> {
   return db.$queryRawUnsafe<any[]>(
     `SELECT t."towerId", t.category, count(*)::int AS tickets, coalesce(sum(t."reporterCount"), 0)::int AS reporters
        FROM "Ticket" t
@@ -75,7 +83,10 @@ export async function hotspots(db: Db, windowDays: number, minTickets: number): 
   );
 }
 
-export async function vendorPerformance(db: Db, windowDays: number): Promise<VendorPerformance[]> {
+export async function vendorPerformance(
+  db: Db,
+  windowDays: number,
+): Promise<VendorPerformance[]> {
   return db.$queryRawUnsafe<any[]>(
     `WITH w AS (
        SELECT t.*, (t."resolvedAt" IS NOT NULL) AS is_resolved,
