@@ -1,8 +1,249 @@
 generator client {
-  provider = "prisma-client"
-  output   = "../src/generated/prisma"
+  provider            = "prisma-client"
+  output              = "../src/generated/prisma"
+  moduleFormat        = "esm"
+  importFileExtension = "js"
 }
 
 datasource db {
   provider = "postgresql"
+}
+
+// ───────────── Society master data ─────────────
+
+model Tower {
+  id            String     @id // "A".."F"
+  name          String
+  floors        Int
+  flatsPerFloor Int
+  flats         Flat[]
+  assets        Asset[]
+  tickets       Ticket[]
+}
+
+model Flat {
+  id        String     @id // "B-1203"
+  towerId   String
+  floor     Int
+  number    String
+  tower     Tower      @relation(fields: [towerId], references: [id])
+  residents Resident[]
+
+  @@index([towerId])
+}
+
+model Resident {
+  id        String           @id @default(cuid())
+  name      String
+  phone     String
+  flatId    String
+  flat      Flat             @relation(fields: [flatId], references: [id])
+  messages  Message[]
+  reports   TicketReporter[]
+  createdAt DateTime         @default(now())
+
+  @@index([flatId])
+}
+
+model Asset {
+  id       String   @id // "LIFT-B2", "PUMP-D", "DG-1", "GATE-MAIN"
+  type     String // LIFT | PUMP | DG | GATE | TRANSFORMER | STP
+  name     String
+  towerId  String?
+  location String
+  tower    Tower?   @relation(fields: [towerId], references: [id])
+  tickets  Ticket[]
+}
+
+model Vendor {
+  id             String        @id // "V-LIFTCO"
+  name           String
+  phone          String
+  categories     String[]
+  workStartHour  Int           @default(9) // IST
+  workEndHour    Int           @default(18) // IST
+  onCall24x7     Boolean       @default(false)
+  tickets        Ticket[]
+  primaryRules   RoutingRule[] @relation("primaryVendor")
+  afterHourRules RoutingRule[] @relation("onCallVendor")
+}
+
+model RoutingRule {
+  id              String  @id @default(cuid())
+  category        String  @unique
+  primaryVendorId String
+  onCallVendorId  String?
+  defaultUrgency  String  @default("MEDIUM")
+  notes           String?
+  primaryVendor   Vendor  @relation("primaryVendor", fields: [primaryVendorId], references: [id])
+  onCallVendor    Vendor? @relation("onCallVendor", fields: [onCallVendorId], references: [id])
+}
+
+model SlaPolicy {
+  priority                String @id // P1..P4
+  resolveMinutes          Int
+  escalateManagerAfterMin Int // after first breach (vendor reminder)
+  escalateCommitteeAfterMin Int // after manager escalation
+}
+
+// ───────────── Work ─────────────
+
+model Message {
+  id               String                     @id @default(cuid())
+  residentId       String?
+  resident         Resident?                  @relation(fields: [residentId], references: [id])
+  channel          String                     @default("in-app")
+  text             String
+  normalizedText   String
+  status           String                     @default("RECEIVED") // RECEIVED | PROCESSING | TICKETED | MERGED | CLARIFY | REJECTED | FEEDBACK | FAILED
+  kind             String? // complaint | spam | abusive | irrelevant | feedback | clarification
+  parsed           Json?
+  parseSource      String? // llm:<model> | rules | fastpath
+  ticketId         String?
+  ticket           Ticket?                    @relation(fields: [ticketId], references: [id])
+  clarifiesId      String? // when this message answers a clarifying question
+  similarity       Float?
+  embedding        Unsupported("vector(384)")?
+  issueEmbedding   Unsupported("vector(384)")?
+  createdAt        DateTime                   @default(now())
+  processedAt      DateTime?
+
+  @@index([residentId, createdAt])
+  @@index([ticketId])
+  @@index([status])
+}
+
+model Ticket {
+  id              String                     @id @default(cuid())
+  number          Int                        @unique @default(autoincrement())
+  category        String
+  issue           String // short English, location-free ("no water supply")
+  summary         String
+  towerId         String?
+  tower           Tower?                     @relation(fields: [towerId], references: [id])
+  floor           Int?
+  flatId          String?
+  commonArea      String?
+  scope           String // FLAT | FLOOR | TOWER | COMMON
+  locationKey     String // dedupe scope, e.g. "T:B" or "F:B-1203" or "C:MAIN_GATE"
+  assetId         String?
+  asset           Asset?                     @relation(fields: [assetId], references: [id])
+  urgency         String // LOW | MEDIUM | HIGH | CRITICAL
+  priority        String // P1..P4
+  safetyRisk      Boolean                    @default(false)
+  status          String                     @default("OPEN") // OPEN | ASSIGNED | IN_PROGRESS | AWAITING_PARTS | RESOLVED | CLOSED | NEEDS_TRIAGE
+  vendorId        String?
+  vendor          Vendor?                    @relation(fields: [vendorId], references: [id])
+  routingReason   String?
+  escalationLevel Int                        @default(0) // 0 none, 1 vendor reminded, 2 manager, 3 committee
+  slaDueAt        DateTime
+  slaBreachedAt   DateTime?
+  eta             DateTime?
+  reporterCount   Int                        @default(1)
+  lastReportedAt  DateTime                   @default(now())
+  resolvedAt      DateTime?
+  closedAt        DateTime?
+  closeReason     String? // RESIDENT_CONFIRMED | AUTO_CLOSED_NO_RESPONSE | HISTORICAL
+  embedding       Unsupported("vector(384)")?
+  createdAt       DateTime                   @default(now())
+  updatedAt       DateTime                   @updatedAt
+  reporters       TicketReporter[]
+  events          TicketEvent[]
+  messages        Message[]
+  isHistorical    Boolean                    @default(false)
+
+  @@index([status, locationKey, category])
+  @@index([assetId, createdAt])
+  @@index([vendorId, status])
+}
+
+model TicketReporter {
+  id         String   @id @default(cuid())
+  ticketId   String
+  residentId String
+  messageId  String?
+  isOriginal Boolean  @default(false)
+  createdAt  DateTime @default(now())
+  ticket     Ticket   @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  resident   Resident @relation(fields: [residentId], references: [id])
+
+  @@unique([ticketId, residentId])
+}
+
+model TicketEvent {
+  id        String   @id @default(cuid())
+  ticketId  String
+  type      String // CREATED | MERGED | ASSIGNED | SLA_SCHEDULED | ESCALATED | VENDOR_UPDATE | RESOLVED | FEEDBACK | REOPENED | CLOSED | SAFETY_ALERT
+  actor     String // agent | vendor:<id> | resident:<id> | system
+  data      Json?
+  createdAt DateTime @default(now())
+  ticket    Ticket   @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+
+  @@index([ticketId, createdAt])
+}
+
+// Simulated WhatsApp-style inbox. One row per message in either direction.
+model ChatMessage {
+  id          String   @id @default(cuid())
+  channel     String   @default("in-app")
+  participant String // resident:<id> | vendor:<id> | manager | committee
+  direction   String // IN (participant → system) | OUT (system → participant)
+  text        String
+  ticketId    String?
+  meta        Json? // e.g. { quickReplies: [...], kind: "feedback_request" }
+  createdAt   DateTime @default(now())
+
+  @@index([participant, createdAt])
+  @@index([ticketId])
+}
+
+// ───────────── Agent audit ─────────────
+
+model AgentRun {
+  id         String     @id @default(cuid())
+  trigger    String // inbound_message | vendor_update | sla_breach | resident_feedback | auto_close
+  ticketId   String?
+  messageId  String?
+  status     String     @default("RUNNING") // RUNNING | DONE | FAILED
+  outcome    String?
+  startedAt  DateTime   @default(now())
+  finishedAt DateTime?
+  logs       AuditLog[]
+
+  @@index([ticketId, startedAt])
+  @@index([startedAt])
+}
+
+model AuditLog {
+  id         String   @id @default(cuid())
+  runId      String
+  run        AgentRun @relation(fields: [runId], references: [id], onDelete: Cascade)
+  ticketId   String?
+  kind       String // NODE | TOOL | LLM
+  name       String
+  input      Json?
+  output     Json?
+  error      String?
+  durationMs Int?
+  createdAt  DateTime @default(now())
+
+  @@index([runId, createdAt])
+  @@index([ticketId])
+}
+
+model EmbeddingCache {
+  hash      String                     @id // sha256(model + normalized text)
+  text      String
+  embedding Unsupported("vector(384)")
+  createdAt DateTime                   @default(now())
+}
+
+model InsightReport {
+  id          String   @id @default(cuid())
+  periodStart DateTime
+  periodEnd   DateTime
+  data        Json
+  summary     Json
+  summarySource String
+  createdAt   DateTime @default(now())
 }
