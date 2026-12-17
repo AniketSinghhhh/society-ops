@@ -17,6 +17,7 @@ import { TicketsService } from '../tickets/tickets.service.js';
 import { MessagingService } from '../messaging/messaging.service.js';
 import { RoutingService } from '../routing/routing.service.js';
 import { SlaService } from '../sla/sla.service.js';
+import { VendorUpdateParserService } from '../vendors/vendor-update-parser.service.js';
 
 @Injectable()
 export class AgentService implements OnModuleInit, OnApplicationBootstrap {
@@ -37,6 +38,7 @@ export class AgentService implements OnModuleInit, OnApplicationBootstrap {
     private readonly messaging: MessagingService,
     private readonly routing: RoutingService,
     private readonly sla: SlaService,
+    private readonly vendorParser: VendorUpdateParserService,
   ) {}
 
   onModuleInit() {
@@ -51,11 +53,13 @@ export class AgentService implements OnModuleInit, OnApplicationBootstrap {
       lock: new RedisLock(this.queues.redis, this.config.get('QUEUE_PREFIX') ?? 'societyops'),
       slaPolicies: () => this.prisma.db.slaPolicy.findMany(),
       bumpLlmStat: (s) => this.llm.bump(s),
-      cfg: { clarifyConfidence: this.config.get<number>('CLARIFY_CONFIDENCE') ?? 0.55 },
+      cfg: { clarifyConfidence: this.config.get<number>('CLARIFY_CONFIDENCE') ?? 0.55, autoCloseHours: this.config.get<number>('AUTO_CLOSE_HOURS') ?? 48 },
       route: (t, text) => this.routing.route(t, text),
       assignVendor: (a) => this.tickets.assign(a.ticketId, a.vendorId, a.reason, a.category),
       scheduleSla: (a) => this.sla.schedule(a),
       escalate: (a) => this.sla.escalate(a),
+      parseVendorUpdate: (text, t) => this.vendorParser.parse(text, t),
+      cancelTimers: (id, which) => this.sla.cancelAll(id, which),
     };
     this.agent = buildAgentGraph(deps);
     this.queues.registerWorker(QUEUES.AGENT, (job) => this.process(job as Job<AgentEvent>), { concurrency: 4 });
