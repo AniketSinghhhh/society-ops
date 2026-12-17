@@ -169,7 +169,7 @@ export function buildAgentGraph(deps: AgentDeps) {
     }
 
     const r = await deps.parser.parse(msg.text, normalizeText(fullText), home, original ? { original: original.text } : undefined);
-    if (r.llm) await deps.audit.record({ runId: s.runId, kind: 'LLM', name: 'intake_parse', input: { text: msg.text, clarification: Boolean(original) }, output: { source: r.source, ...r.llm, parse: r.parse } });
+    if (r.llm) await deps.audit.record({ runId: s.runId, kind: 'LLM', name: 'intake_parse', input: { text: msg.text, clarification: Boolean(original) }, output: { source: r.source, ...r.llm, parse: r.parse }, durationMs: 'latencyMs' in r.llm ? r.llm.latencyMs : undefined });
     await deps.db.message.update({ where: { id: msg.id }, data: { parsed: r.parse as object, parseSource: r.source, kind: r.parse.kind } });
     return { inbound, parsed: r.parse, parseSource: r.source };
   });
@@ -340,7 +340,7 @@ export function buildAgentGraph(deps: AgentDeps) {
       return { outcome: 'ticket already closed', done: true };
     }
     const u = await deps.parseVendorUpdate(ev.text, t);
-    if (u.llm) await deps.audit.record({ runId: s.runId, ticketId: t.id, kind: 'LLM', name: 'vendor_update', input: { text: ev.text }, output: { source: u.source, ...u.llm, status: u.status, eta: u.eta, residentNote: u.residentNote } });
+    if (u.llm) await deps.audit.record({ runId: s.runId, ticketId: t.id, kind: 'LLM', name: 'vendor_update', input: { text: ev.text }, output: { source: u.source, ...u.llm, status: u.status, eta: u.eta, residentNote: u.residentNote }, durationMs: 'latencyMs' in u.llm ? u.llm.latencyMs : undefined });
     const status = u.status === 'RESOLVED' ? 'RESOLVED' : u.status === 'IN_PROGRESS' ? 'IN_PROGRESS' : u.status === 'AWAITING_PARTS' ? 'AWAITING_PARTS' : t.status;
     await deps.db.ticket.update({ where: { id: t.id }, data: { status, eta: u.eta ?? t.eta, ...(status === 'RESOLVED' ? { resolvedAt: new Date() } : {}) } });
     await deps.tickets.addEvent(t.id, 'VENDOR_UPDATE', `vendor:${ev.vendorId}`, { text: ev.text, parsedStatus: u.status, eta: u.eta, source: u.source, residentNote: u.residentNote });
