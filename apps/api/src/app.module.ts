@@ -10,6 +10,9 @@ import { MessagingModule } from './messaging/messaging.module.js';
 import { TicketsModule } from './tickets/tickets.module.js';
 import { IntakeModule } from './intake/intake.module.js';
 import { AgentModule } from './agent/agent.module.js';
+import { RoutingModule } from './routing/routing.module.js';
+import { SlaModule } from './sla/sla.module.js';
+import { DemoModule } from './demo/demo.module.js';
 import { AgentDispatchModule } from './agent/agent-dispatcher.js';
 
 export const { ObserveModule, ObserveInstrument } = createObserveModule();
@@ -31,8 +34,11 @@ export const { ObserveModule, ObserveInstrument } = createObserveModule();
     MessagingModule,
     AgentDispatchModule,
     TicketsModule,
+    RoutingModule,
+    SlaModule,
     IntakeModule,
     AgentModule,
+    DemoModule,
   ],
   controllers: [AppController],
 })

@@ -92,6 +92,17 @@ export class TicketsService {
     });
   }
 
+  /** assign_vendor tool. vendorId null = needs manual triage by the facility manager. */
+  async assign(ticketId: string, vendorId: string | null, reason: string, category?: string) {
+    const t = await this.db.ticket.update({
+      where: { id: ticketId },
+      data: { vendorId, status: vendorId ? 'ASSIGNED' : 'NEEDS_TRIAGE', routingReason: reason, ...(category ? { category } : {}) },
+      include: { vendor: true },
+    });
+    await this.addEvent(ticketId, vendorId ? 'ASSIGNED' : 'NEEDS_TRIAGE', 'agent', { vendorId, reason, category: category ?? null });
+    return { ticketId, vendorId, vendorName: t.vendor?.name ?? null, status: t.status };
+  }
+
   addEvent(ticketId: string, type: string, actor: string, data?: Record<string, unknown>) {
     return this.db.ticketEvent.create({ data: { ticketId, type, actor, data: data as object | undefined } });
   }
