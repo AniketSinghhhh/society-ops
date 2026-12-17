@@ -14,6 +14,7 @@ import { RoutingModule } from './routing/routing.module.js';
 import { SlaModule } from './sla/sla.module.js';
 import { DemoModule } from './demo/demo.module.js';
 import { VendorsModule } from './vendors/vendors.module.js';
+import { InsightsModule } from './insights/insights.module.js';
 import { AgentDispatchModule } from './agent/agent-dispatcher.js';
 
 export const { ObserveModule, ObserveInstrument } = createObserveModule();
@@ -41,6 +42,7 @@ export const { ObserveModule, ObserveInstrument } = createObserveModule();
     IntakeModule,
     AgentModule,
     DemoModule,
+    InsightsModule,
   ],
   controllers: [AppController],
 })
