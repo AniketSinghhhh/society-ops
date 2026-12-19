@@ -34,7 +34,7 @@ A 600–1000 flat society runs on WhatsApp groups and a facility manager's phone
 | Safety | Regex **or** LLM can flag it → P1, on-call vendor, immediate escalation to the manager, bypassing normal triage. |
 | SLA and escalation | Delayed BullMQ jobs per ticket: vendor reminder → manager → committee. Each step notifies its target and all reporters. |
 | Vendor loop | The vendor texts "parts aayenge kal subah" → status `AWAITING_PARTS`, ETA tomorrow 10:00 IST → every reporter notified. |
-| Closing | Only after the vendor marks it resolved **and** a resident confirms, or 48 h pass with no reply. "Still not working" reopens the ticket with a fresh SLA. |
+| Closing | Only after the vendor marks it resolved **and** a resident confirms, or 48 h pass with no reply. If a resident says "it's working now" before the vendor does (e.g. while awaiting parts), the agent asks "shall we close it?" and closes on "Yes". "Still not working" reopens the ticket with a fresh SLA. A closed ticket stays closed: the same problem later is a new ticket. |
 | Weekly insights | SQL computes recurring failures, hotspots and vendor SLA performance; the LLM only writes the committee summary from those numbers. |
 | Audit | Every graph node, tool call, LLM call and dedupe decision is stored in an audit log (`GET /api/agent/runs`). Users see a plain step tracker instead: Reported → Assigned → Work started → Fixed → Closed. |
 

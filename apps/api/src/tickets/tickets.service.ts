@@ -24,6 +24,13 @@ export interface CreateTicketInput {
 const AREA_LABEL = (a: string) => a.toLowerCase().replace(/_/g, ' ');
 
 /** Tower/common tickets get a location-level title (the first reporter's flat is irrelevant); flat tickets keep the parsed summary. */
+/** First reporters with their names, so screens can show who raised a ticket. */
+export const REPORTERS_PREVIEW = {
+  orderBy: { createdAt: 'asc' as const },
+  take: 3,
+  select: { resident: { select: { id: true, name: true, flatId: true } } },
+};
+
 export function ticketSummary(
   parse: Pick<IntakeParse, 'issue' | 'summary'>,
   loc: Pick<ResolvedLocation, 'scope' | 'towerId' | 'commonArea' | 'floor'>,
@@ -239,13 +246,21 @@ export class TicketsService {
       },
       include: {
         vendor: { select: { name: true } },
-        reporters: residentId
-          ? { where: { residentId }, select: { residentId: true } }
-          : false,
+        reporters: REPORTERS_PREVIEW,
       },
       orderBy: { createdAt: 'desc' },
       take: 20,
     });
+    const joinedIds = new Set(
+      residentId
+        ? (
+            await this.db.ticketReporter.findMany({
+              where: { residentId, ticketId: { in: rows.map((r) => r.id) } },
+              select: { ticketId: true },
+            })
+          ).map((r) => r.ticketId)
+        : [],
+    );
     return rows.map((t) => ({
       id: t.id,
       number: t.number,
@@ -261,7 +276,8 @@ export class TicketsService {
       expectedBy: t.eta ?? t.slaDueAt,
       createdAt: t.createdAt,
       lastReportedAt: t.lastReportedAt,
-      joined: Boolean(t.reporters?.length),
+      reporters: t.reporters,
+      joined: residentId ? joinedIds.has(t.id) : false,
     }));
   }
 
@@ -323,7 +339,10 @@ export class TicketsService {
           ? { some: { residentId: filter.residentId } }
           : undefined,
       },
-      include: { vendor: { select: { id: true, name: true } } },
+      include: {
+        vendor: { select: { id: true, name: true } },
+        reporters: REPORTERS_PREVIEW,
+      },
       orderBy: [{ createdAt: 'desc' }],
       take: 200,
     });

@@ -4,7 +4,7 @@ import { Button, Card, Empty, EscalationBadge, PriorityBadge, SafetyBadge, SlaTi
 import { cx } from '../lib/cx'
 import { useInbox, useSendVendorMessage, useVendors, http, type Ticket } from '../lib/api'
 import { useQuery } from '@tanstack/react-query'
-import { CATEGORY_ICON, fmtTime } from '../lib/format'
+import { CATEGORY_ICON, fmtTime, reportedBy } from '../lib/format'
 import { useIdentity } from '../lib/identity-context'
 
 const QUICK = ['On the way, 30 min mein pahunch raha hoon', 'Parts aayenge kal subah', '2 ghante mein ho jayega', 'Ho gaya, fixed ✅', 'Need society approval for the quotation']
@@ -29,6 +29,7 @@ function JobCard({ t, vendorId }: { t: Ticket; vendorId: string }) {
       <div className="mt-2 text-base font-semibold">{CATEGORY_ICON[t.category]} {t.summary}</div>
       <div className="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-xs text-slate-500">
         <span>👥 {t.reporterCount} resident{t.reporterCount === 1 ? '' : 's'} affected</span>
+        {t.reporters?.[0] && <span>🙋 Reported by <b className="text-slate-700">{reportedBy(t.reporters, t.reporterCount)}</b></span>}
         {t.flatId && <span>Flat {t.flatId}</span>}
         <span>Due {fmtTime(t.slaDueAt)}</span>
         {t.eta && <span>Your ETA {fmtTime(t.eta)}</span>}

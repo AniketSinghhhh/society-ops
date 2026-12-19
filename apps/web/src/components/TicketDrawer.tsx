@@ -52,12 +52,23 @@ export function TicketDrawer({ id, onClose }: { id: string; onClose: () => void 
             </div>
 
             <section>
+              <h3 className="mb-2 text-sm font-semibold">Reported by</h3>
+              <div className="flex flex-wrap gap-1.5">
+                {t.reporters.map((r, i) => (
+                  <span key={r.id} className="rounded-full bg-slate-100 px-2.5 py-1 text-xs text-slate-700">
+                    {i === 0 && '⭐ '}<b>{r.resident.name}</b> · {r.resident.flatId}
+                  </span>
+                ))}
+              </div>
+            </section>
+
+            <section>
               <h3 className="mb-2 text-sm font-semibold">Messages from residents</h3>
               <ul className="space-y-1.5">
                 {t.messages.map((m) => (
                   <li key={m.id} className="rounded-lg bg-slate-50 px-3 py-2 text-sm">
                     <div className="text-slate-800">{m.text}</div>
-                    <div className="mt-0.5 text-xs text-slate-400">Flat {m.residentId.replace('R-', '')} · {fmtTime(m.createdAt)}</div>
+                    <div className="mt-0.5 text-xs text-slate-400">{t.reporters.find((r) => r.resident.id === m.residentId)?.resident.name ?? 'Resident'} · Flat {m.residentId.replace('R-', '')} · {fmtTime(m.createdAt)}</div>
                   </li>
                 ))}
               </ul>

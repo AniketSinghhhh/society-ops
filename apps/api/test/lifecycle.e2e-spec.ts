@@ -29,14 +29,15 @@ let svc: {
   queues: import('../src/queues/queue.service.js').QueueService;
 };
 
-async function say(residentId: string, text: string) {
-  const r = await svc.intake.receive(residentId, text);
+async function say(residentId: string, text: string, replyTo?: string) {
+  const r = await svc.intake.receive(residentId, text, replyTo);
   if (r.routedAs === 'resident_feedback') {
     return svc.agent.run({
       type: 'resident_feedback',
       ticketId: r.ticketId!,
       residentId,
       text,
+      confirmClose: r.confirmClose,
       verdict:
         r.verdict === 'unclear'
           ? null
@@ -188,15 +189,18 @@ describe('ticket lifecycle (mocked LLM)', () => {
       1,
     );
     const open = await svc.prisma.db.ticket.findMany({
-      where: { locationKey: 'T:D', category: 'WATER_SUPPLY', isHistorical: false },
+      where: {
+        locationKey: 'T:D',
+        category: 'WATER_SUPPLY',
+        isHistorical: false,
+      },
     });
     expect(open).toHaveLength(1);
     expect(open[0].reporterCount).toBe(5);
     const replies = await Promise.all(
       reports.map(async ([r]) => (await inbox(`resident:${r}`)).at(-1)!.text),
     );
-    for (const text of replies)
-      expect(text).toContain(`#${open[0].number}`);
+    for (const text of replies) expect(text).toContain(`#${open[0].number}`);
   });
 
   it('lists shared tower problems on the notice board and lets a resident join with "Me too"', async () => {
@@ -225,6 +229,34 @@ describe('ticket lifecycle (mocked LLM)', () => {
       joined: true,
       reporterCount: 4,
     });
+  });
+
+  it('asks a resident to confirm before closing a ticket the vendor has not marked fixed', async () => {
+    const d = (
+      await svc.prisma.db.ticket.findFirstOrThrow({
+        where: { locationKey: 'T:D', isHistorical: false },
+      })
+    ).id;
+    const ask = await say('R-D-101', 'paani aa gaya, working now');
+    expect(ask.outcome).toMatch(/asked resident to confirm closing/);
+    const q = (await inbox('resident:R-D-101')).at(-1)!;
+    expect(q.meta).toMatchObject({ kind: 'close_confirm' });
+    expect((await ticket(d)).status).not.toBe('CLOSED');
+
+    const r = await say('R-D-101', 'Yes, close it ✅', d);
+    expect(r.outcome).toMatch(/closed: RESIDENT_CONFIRMED/);
+    expect(await ticket(d)).toMatchObject({
+      status: 'CLOSED',
+      closeReason: 'RESIDENT_CONFIRMED',
+    });
+    // everyone on the ticket hears it is closed
+    expect((await inbox('resident:R-D-1203')).at(-1)!.text).toMatch(
+      /is closed/,
+    );
+    // a closed ticket is never reused: the same problem again is a new ticket
+    const again = await say('R-D-304', 'D tower mein phir paani nahi aa raha');
+    expect(again.outcome).toMatch(/created ticket/);
+    expect(again.ticketId).not.toBe(d);
   });
 
   it('rejects spam and treats prompt injection as data', async () => {
@@ -320,6 +352,13 @@ describe('ticket lifecycle (mocked LLM)', () => {
     expect(timers.map((x) => x.kind)).toEqual(['auto_close']);
     const ask = (await inbox('resident:R-B-702')).at(-1)!;
     expect(ask.meta).toMatchObject({ kind: 'feedback_request' });
+  });
+
+  it('treats a different problem as a new report, not as feedback on the pending ticket', async () => {
+    const r = await say('R-B-304', 'lift is not working since morning');
+    expect(r.outcome).toMatch(/created ticket/);
+    expect((await ticket(r.ticketId!)).category).toBe('LIFT');
+    expect((await ticket(water)).status).toBe('RESOLVED');
   });
 
   it('closes only after resident confirmation', async () => {

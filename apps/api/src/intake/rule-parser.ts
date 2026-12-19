@@ -406,6 +406,10 @@ export function assetHintFrom(text: string): string | null {
 }
 
 // ── resident feedback (yes it's fixed / no it isn't) ─────────────────────
+/** Quick reply that confirms closing a ticket the vendor had not marked fixed yet. */
+export const CLOSE_CONFIRM_REPLY = 'Yes, close it ✅';
+export const NOT_FIXED_REPLY = 'No, still not working';
+
 const YES_RE =
   /\b(yes|yeah|yep|haan|haa|ha|ji haan|ho gaya|ho gya|hogaya|fixed|resolved|working now|chal raha|chalu|theek|thik|done|sorted|aa gaya|aa raha|aagaya|confirm)\b|👍|✅/i;
 const NO_RE =
@@ -421,4 +425,19 @@ export function classifyFeedback(
   if (no && !/\b(no problem|no issue)\b/.test(t)) return 'not_fixed';
   if (yes) return 'confirmed';
   return 'unclear';
+}
+
+/**
+ * Is this message a new problem of a different kind than `ticketCategory`?
+ * Used so "lift is not working" from a resident whose water ticket awaits
+ * confirmation opens a lift ticket instead of being read as "water still not fixed".
+ */
+export function isDifferentProblem(text: string, ticketCategory: string) {
+  const p = ruleParse(text);
+  if (p.kind !== 'complaint' || p.category === 'OTHER') return false;
+  const related: Record<string, string[]> = {
+    WATER_SUPPLY: ['WATER_SUPPLY', 'PLUMBING'],
+    PLUMBING: ['PLUMBING', 'WATER_SUPPLY'],
+  };
+  return !(related[ticketCategory] ?? [ticketCategory]).includes(p.category);
 }

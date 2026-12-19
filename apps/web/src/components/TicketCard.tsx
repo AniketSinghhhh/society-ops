@@ -1,5 +1,5 @@
 import type { Ticket } from '../lib/api'
-import { CATEGORY_ICON, fmtTime } from '../lib/format'
+import { CATEGORY_ICON, fmtTime, reportedBy } from '../lib/format'
 import { EscalationBadge, PriorityBadge, SafetyBadge, SlaTimer, StatusPill } from './ui'
 import { cx } from '../lib/cx'
 
@@ -16,6 +16,9 @@ export function TicketCard({ t, onClick, showVendor = true, selected }: { t: Tic
         <span>{CATEGORY_ICON[t.category] ?? '📋'}</span>
         <span>{t.summary}</span>
       </div>
+      {reportedBy(t.reporters, t.reporterCount) && (
+        <div className="mt-1 truncate text-[11px] text-slate-500">🙋 Reported by <span className="font-semibold text-slate-700">{reportedBy(t.reporters, t.reporterCount)}</span></div>
+      )}
       <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-500">
         <span title="residents who reported this" className={cx('font-semibold', t.reporterCount > 1 && 'text-brand-700')}>👥 {t.reporterCount}</span>
         {showVendor && <span className="truncate">🔧 {t.vendor?.name ?? 'unassigned'}</span>}

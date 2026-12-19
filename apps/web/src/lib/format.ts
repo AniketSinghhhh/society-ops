@@ -17,3 +17,11 @@ export const CATEGORY_ICON: Record<string, string> = {
   LIFT: '🛗', WATER_SUPPLY: '💧', PLUMBING: '🚰', ELECTRICAL: '⚡', GAS: '🔥', FIRE_SAFETY: '🧯', SECURITY: '🛡️',
   HOUSEKEEPING: '🧹', PEST_CONTROL: '🪳', CIVIL: '🧱', PARKING: '🚗', OTHER: '📋',
 }
+
+/** "Meera Pillai (B-1203) + 2 others" — who raised a ticket, for every screen. */
+export function reportedBy(reporters: { resident: { name: string; flatId: string } }[] | undefined, count: number) {
+  const first = reporters?.[0]?.resident
+  if (!first) return null
+  const others = count - 1
+  return `${first.name} (${first.flatId})${others > 0 ? ` + ${others} other${others === 1 ? '' : 's'}` : ''}`
+}

@@ -109,6 +109,15 @@ function intake(text: string): IntakeParse {
       safetyReason: 'person trapped in lift',
       assetHint: 'lift 2',
     };
+  if (msg.includes('lift'))
+    return {
+      ...base,
+      category: 'LIFT',
+      issue: 'lift not working',
+      summary: 'Lift not working',
+      scope: 'TOWER',
+      urgency: 'HIGH',
+    };
   if (msg.includes('paani') || msg.includes('water'))
     return {
       ...base,
