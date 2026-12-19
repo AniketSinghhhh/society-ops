@@ -3,3 +3,6 @@ node_modules
 dist
 apps/api/src/generated
 *.tsbuildinfo
+
+# raw Claude Code session logs: only the exported, redacted markdown is committed
+*.jsonl
