@@ -396,3 +396,14 @@ Treat this as a regression harness, not a benchmark. Real resident messages woul
 - **Polling UI (2 s).** Next: SSE for live updates.
 - **Insights are weekly and descriptive.** Next: predictive maintenance from failure
   intervals, and AMC renegotiation hints.
+
+---
+
+## How AI was used to build this
+
+This project was built with AI assistance. Where to find the details:
+
+- [AI_USAGE.md](AI_USAGE.md): tools used, and what was AI-generated vs done by hand
+- [docs/AI_TOOLS.md](docs/AI_TOOLS.md): AI config folders, the AI services the app calls, MCP/tool integrations
+- [docs/ai-chat-history/](docs/ai-chat-history/): exported chat sessions, with secrets redacted
+- [CLAUDE.md](CLAUDE.md), [AGENTS.md](AGENTS.md), [GEMINI.md](GEMINI.md) and [.cursor/rules/](.cursor/rules/): instructions for AI coding agents
