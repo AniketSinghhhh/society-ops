@@ -6,7 +6,7 @@ import { useInbox, useResidents, useSendResidentMessage, useTickets } from '../l
 import { useIdentity } from '../lib/identity-context'
 import { TicketDrawer } from '../components/TicketDrawer'
 
-const TOWERS = ['A', 'B', 'C', 'D', 'E', 'F']
+const TOWERS = ['A', 'B', 'C', 'D']
 
 // Scenario chips: each one exercises a path through the agent.
 const SUGGESTIONS = [
@@ -27,18 +27,28 @@ export function ResidentView() {
   const { data: residents } = useResidents()
   const me = residents?.find((r) => r.id === residentId)
   const [tower, setTower] = useState(me?.flat.towerId ?? residentId.split('-')[1] ?? 'B')
-  const towerResidents = useMemo(() => residents?.filter((r) => r.flat.towerId === tower) ?? [], [residents, tower])
+  const towerResidents = useMemo(() => (residents?.filter((r) => r.flat.towerId === tower) ?? []).sort((a, b) => parseInt(a.flatId.slice(2)) - parseInt(b.flatId.slice(2))), [residents, tower])
   const { data: inbox } = useInbox(`resident:${residentId}`)
   const { data: tickets } = useTickets({ residentId, includeClosed: true })
   const send = useSendResidentMessage()
   const [openId, setOpenId] = useState<string | null>(null)
+
+  // Switching tower switches who you act as (same flat number if it exists),
+  // so the chat and tickets follow the tower.
+  const changeTower = (t: string) => {
+    setTower(t)
+    const inTower = residents?.filter((r) => r.flat.towerId === t) ?? []
+    const flatNo = residentId.split('-')[2]
+    const next = inTower.find((r) => r.id === `R-${t}-${flatNo}`) ?? inTower[0]
+    if (next) setResidentId(next.id)
+  }
 
   return (
     <div className="grid h-[calc(100vh-88px)] min-h-[560px] gap-4 lg:grid-cols-[minmax(380px,460px)_1fr]">
       <div className="flex min-h-0 flex-col gap-3">
         <Card className="flex flex-wrap items-center gap-2 p-3">
           <span className="text-xs font-semibold uppercase tracking-wide text-slate-400">Acting as</span>
-          <select value={tower} onChange={(e) => setTower(e.target.value)} className="rounded-md border border-slate-300 px-2 py-1 text-sm">
+          <select value={tower} onChange={(e) => changeTower(e.target.value)} className="rounded-md border border-slate-300 px-2 py-1 text-sm">
             {TOWERS.map((t) => <option key={t} value={t}>Tower {t}</option>)}
           </select>
           <select value={residentId} onChange={(e) => setResidentId(e.target.value)} className="min-w-0 flex-1 rounded-md border border-slate-300 px-2 py-1 text-sm">
@@ -70,13 +80,12 @@ export function ResidentView() {
             {tickets.map((t) => <TicketCard key={t.id} t={t} onClick={() => setOpenId(t.id)} />)}
           </div>
         ) : (
-          <Empty>No tickets yet. Report a problem in the chat — try one of the scenario chips above the input.</Empty>
+          <Empty>No tickets yet. Report a problem in the chat — try one of the examples above the input.</Empty>
         )}
         <Card className="mt-4 p-4 text-sm text-slate-600">
           <div className="mb-1 font-semibold text-slate-800">How it works</div>
-          Your message is parsed (category, location, urgency, safety), matched against open tickets so duplicates
-          merge, routed to the right vendor and tracked against an SLA. If several neighbours report the same
-          thing, you all get the same updates.
+          Tell us what is wrong in your own words: English, Hindi or Hinglish. We send it to the right vendor and keep
+          you updated in this chat. If your neighbours report the same problem, you all get the same updates.
         </Card>
       </div>
       {openId && <TicketDrawer id={openId} onClose={() => setOpenId(null)} />}

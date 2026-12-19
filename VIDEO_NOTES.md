@@ -44,19 +44,20 @@ residents, the facility manager, vendors and the committee in the loop.
 - Vendor texts, SLA timers firing, resident replies and the 48h auto-close are all
   **events re-entering the same LangGraph graph**.
 
-### The agent (show Agent trace tab + graph)
+### The agent (show the graph in the README)
 `parse → safety_check → dedupe → route → notify`, then later events:
 `vendor_update → request_feedback → resident_feedback → close` and `sla_breach → escalate`.
 - Tools: `create_ticket`, `merge_ticket`, `assign_vendor`, `send_message`,
   `schedule_sla`, `escalate`. Each is a zod-typed LangChain tool.
 - **Key design choice:** the LLM never holds the tools. It returns *typed data*
   (category, location, urgency…); deterministic nodes decide which tool to call.
-- Every node, tool call, LLM call and dedupe decision goes to the audit table, which drives
-  the **Agent trace** panel (open a run and expand `dedupe_decision` to show the candidates and scores).
+- Every node, tool call, LLM call and dedupe decision goes to the audit table
+  (`GET /api/agent/runs`). Users never see that: they get a plain step tracker on each ticket
+  (Reported → Assigned → Work started → Fixed → Closed, with times).
 
 ### Dedupe (the burst demo)
-> Demo beat: Manager → **Simulate burst (30)** on Tower B. Watch one ticket's
-> reporter count climb to 30. System tab: most messages skipped the LLM (fast path).
+> Demo beat: Manager → **Simulate burst** on Tower B. Every resident of the tower reports
+> "no water" in a different language; watch one ticket's reporter count climb.
 
 - Hard filters first: **same category + same location bucket + time window + no asset
   conflict** (Lift B1 ≠ Lift B2). Then cosine similarity on a short, location-free
@@ -88,7 +89,7 @@ residents, the facility manager, vendors and the committee in the loop.
   "Still not working" reopens it with a fresh SLA.
 
 ### Insights
-> Demo beat: Insights → Run now. Lift B2 failed 4× in 30 days; the lift vendor resolves ~55% on time.
+> Demo beat: Insights → Run now. Lift B2 failed 4× in 30 days; the lift vendor is the worst on SLA.
 
 - Numbers come from **SQL**; the LLM only writes the committee paragraph from those numbers
   (template fallback if no LLM). Scheduled weekly as a BullMQ job scheduler.
@@ -122,9 +123,9 @@ residents, the facility manager, vendors and the committee in the loop.
 
 ## 4. Failure modes (2 min)
 
-> Demo beat: Manager → LLM: "all models down → rules". Send a Hinglish complaint → still
-> ticketed (parse source `rules` in the ticket drawer). Switch to "primary down" → served
-> by the fallback model. Back to healthy.
+> Demo beat: in a terminal, `curl -X POST localhost:4000/api/demo/llm-outage -H 'content-type: application/json' -d '{"mode":"all"}'`.
+> Send a Hinglish complaint → still ticketed by the rules. `"mode":"primary"` → served by
+> the fallback model. `"mode":"none"` → back to healthy.
 
 - **Groq down / rate limited:** retries → fallback model → rules; messages persisted
   and queued, so nothing is lost. Unfinished messages are re-dispatched on restart.

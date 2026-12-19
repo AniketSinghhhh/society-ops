@@ -35,59 +35,28 @@ const rand = () => {
 const pick = <T>(a: readonly T[]): T => a[Math.floor(rand() * a.length)];
 const between = (lo: number, hi: number) => lo + rand() * (hi - lo);
 
-const FIRST = [
-  'Aarav',
-  'Priya',
-  'Rohan',
-  'Ananya',
-  'Vikram',
-  'Sneha',
-  'Arjun',
-  'Kavya',
-  'Rahul',
-  'Meera',
-  'Aditya',
-  'Isha',
-  'Karan',
-  'Pooja',
-  'Siddharth',
-  'Neha',
-  'Manish',
-  'Divya',
-  'Amit',
-  'Ritu',
-  'Sanjay',
-  'Fatima',
-  'Imran',
-  'Gurpreet',
-  'Harpreet',
-  'Lakshmi',
-  'Venkat',
-  'Deepak',
-  'Nisha',
-  'Tanvi',
-];
-const LAST = [
-  'Sharma',
-  'Verma',
-  'Iyer',
-  'Reddy',
-  'Singh',
-  'Gupta',
-  'Khan',
-  'Nair',
-  'Mehta',
-  'Patel',
-  'Das',
-  'Joshi',
-  'Kapoor',
-  'Malhotra',
-  'Bose',
-  'Chopra',
-  'Agarwal',
-  'Pillai',
-  'Saxena',
-  'Bhatia',
+const DEMO_FLAT_NUMBERS = ['101', '304', '702', '1001', '1203'];
+const DEMO_NAMES = [
+  'Aarav Sharma',
+  'Priya Iyer',
+  'Rohan Mehta',
+  'Ananya Reddy',
+  'Vikram Singh',
+  'Sneha Kulkarni',
+  'Arjun Nair',
+  'Kavya Joshi',
+  'Rahul Verma',
+  'Meera Pillai',
+  'Aditya Gupta',
+  'Isha Banerjee',
+  'Karan Malhotra',
+  'Pooja Desai',
+  'Siddharth Rao',
+  'Neha Kapoor',
+  'Manish Agarwal',
+  'Divya Menon',
+  'Sanjay Das',
+  'Fatima Khan',
 ];
 
 // What each category's history looks like.
@@ -239,17 +208,18 @@ async function main() {
     floor: number;
     number: string;
   }[] = [];
+  // A small demo society: 5 registered flats per tower (the building itself
+  // still has 25 floors x 4 flats; only these flats have residents).
   for (const t of TOWERS)
-    for (let f = 1; f <= FLOORS_PER_TOWER; f++)
-      for (let n = 1; n <= FLATS_PER_FLOOR; n++) {
-        const number = `${f}${String(n).padStart(2, '0')}`;
-        flats.push({ id: `${t}-${number}`, towerId: t, floor: f, number });
-      }
+    for (const number of DEMO_FLAT_NUMBERS) {
+      const floor = Math.floor(Number(number) / 100);
+      flats.push({ id: `${t}-${number}`, towerId: t, floor, number });
+    }
   await db.flat.createMany({ data: flats });
 
   const residents = flats.map((f, i) => ({
     id: `R-${f.id}`,
-    name: `${pick(FIRST)} ${pick(LAST)}`,
+    name: DEMO_NAMES[i],
     phone: `+91-9${String(800000000 + i * 7919).slice(0, 9)}`,
     flatId: f.id,
   }));
@@ -281,7 +251,7 @@ async function main() {
 
   const cats = Object.entries(HISTORY);
   const totalWeight = cats.reduce((a, [, c]) => a + c.weight, 0);
-  for (let i = 0; i < 320; i++) {
+  for (let i = 0; i < 80; i++) {
     let r = rand() * totalWeight;
     const [cat, def] = cats.find(([, c]) => (r -= c.weight) < 0) ?? cats[0];
     const towerId = def.scope === 'COMMON' ? null : pick(TOWERS);
@@ -370,14 +340,14 @@ async function main() {
     const id = `hist-${String(i).padStart(4, '0')}`;
     const tower = h.towerId;
     const flat = tower
-      ? flats.filter((f) => f.towerId === tower)[Math.floor(rand() * 100)]
+      ? pick(flats.filter((f) => f.towerId === tower))
       : pick(flats);
     const scope = h.commonArea
       ? 'COMMON'
       : HISTORY[h.category]?.scope === 'FLAT'
         ? 'FLAT'
         : 'TOWER';
-    const nReporters = scope === 'FLAT' ? 1 : 1 + Math.floor(rand() * 6);
+    const nReporters = scope === 'FLAT' ? 1 : 1 + Math.floor(rand() * 4);
     tickets.push({
       id,
       category: h.category,
@@ -422,7 +392,7 @@ async function main() {
       const f =
         k === 0 || !tower
           ? flat
-          : flats.filter((x) => x.towerId === tower)[Math.floor(rand() * 100)];
+          : pick(flats.filter((x) => x.towerId === tower));
       if (seen.has(f.id)) continue;
       seen.add(f.id);
       reporters.push({

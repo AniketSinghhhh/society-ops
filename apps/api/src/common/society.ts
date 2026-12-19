@@ -205,7 +205,7 @@ export const SLA_POLICIES: SlaPolicyDef[] = [
 ];
 
 export const ASSETS = [
-  ...['A', 'B', 'C', 'D', 'E', 'F'].flatMap((t) => [
+  ...['A', 'B', 'C', 'D'].flatMap((t) => [
     {
       id: `LIFT-${t}1`,
       type: 'LIFT',

@@ -103,10 +103,12 @@ describe('location extraction', () => {
       tower: 'C',
       flatNumber: null,
     });
-    expect(extractLocation('tower e, 7th floor corridor')).toMatchObject({
-      tower: 'E',
+    expect(extractLocation('tower d, 7th floor corridor')).toMatchObject({
+      tower: 'D',
       floor: 7,
     });
+    // Only towers A-D exist.
+    expect(extractLocation('tower e lift').tower).toBeNull();
     expect(extractLocation('boom barrier at main gate stuck').commonArea).toBe(
       'MAIN_GATE',
     );
