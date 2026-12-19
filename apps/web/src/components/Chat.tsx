@@ -40,7 +40,6 @@ export function Chat({ title, subtitle, messages, mine = 'IN', onSend, sending, 
           <div className="truncate text-sm font-semibold">{title}</div>
           {subtitle && <div className="truncate text-[11px] text-white/75">{subtitle}</div>}
         </div>
-        <span className="ml-auto rounded bg-white/15 px-1.5 py-0.5 text-[10px] uppercase tracking-wider">in-app channel</span>
       </div>
       <div className="scroll-thin flex-1 space-y-1.5 overflow-y-auto bg-chat-bg px-3 py-3">
         {messages.length === 0 && <div className="mx-auto mt-6 w-fit rounded-lg bg-[#fff5c4] px-3 py-1.5 text-center text-xs text-slate-600">No messages yet</div>}

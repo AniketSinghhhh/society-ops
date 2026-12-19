@@ -35,7 +35,7 @@ A 600–1000 flat society runs on WhatsApp groups and a facility manager's phone
 | Vendor loop | The vendor texts "parts aayenge kal subah" → status `AWAITING_PARTS`, ETA tomorrow 10:00 IST → every reporter notified. |
 | Closing | Only after the vendor marks it resolved **and** a resident confirms, or 48 h pass with no reply. "Still not working" reopens the ticket with a fresh SLA. |
 | Weekly insights | SQL computes recurring failures, hotspots and vendor SLA performance; the LLM only writes the committee summary from those numbers. |
-| Audit | Every graph node, tool call, LLM call and dedupe decision is stored and shown in the **Agent trace** panel. |
+| Audit | Every graph node, tool call, LLM call and dedupe decision is stored in an audit log (`GET /api/agent/runs`). Users see a plain step tracker instead: Reported → Assigned → Work started → Fixed → Closed. |
 
 ---
 
@@ -45,7 +45,7 @@ A 600–1000 flat society runs on WhatsApp groups and a facility manager's phone
 flowchart LR
   subgraph Web["apps/web (Vite + React)"]
     R[Resident view<br/>WhatsApp-style chat]
-    M[Facility manager view<br/>board · escalations · insights · trace]
+    M[Facility manager view<br/>board · escalations · insights]
     V[Vendor view<br/>jobs + status chat]
   end
 
@@ -197,7 +197,7 @@ cp apps/api/.env.example apps/api/.env
 
 # 4. database
 pnpm --filter api prisma:migrate     # prisma migrate deploy (creates pgvector + HNSW indexes)
-pnpm seed                            # 6 towers, 600 flats, 24 assets, 8 vendors, rules, ~3 months history
+pnpm seed                            # 4 towers (A–D), 5 residents each, 18 assets, 8 vendors, rules, ~3 months history
 
 # 5. run (two terminals)
 pnpm dev:api                         # http://localhost:4000/api
@@ -254,9 +254,9 @@ Open http://localhost:5180. The role switcher is in the header. Start with
    The reply says it was already reported, with the ETA, and the reporter count goes to 2.
 3. **Different tower is not merged.** Pick a **Tower C** resident and send the same water
    complaint. A separate ticket is created.
-4. **Burst of 30.** Open **Facility manager → Demo controls**, choose tower **D** and click
-   **💥 Simulate burst (30)**. Over about 20 s, one ticket climbs to **30 reporters**. The
-   **System** tab shows how many messages took the embedding fast path and skipped the LLM.
+4. **Burst.** Open **Facility manager → Demo controls**, choose tower **D** and click
+   **💥 Simulate burst**. Every resident of Tower D reports "no water" within about 10 s, in
+   different languages, and one ticket ends up with all of them as reporters.
 5. **Safety.** As a resident, click **🚨 Child stuck in lift**. The result is P1 with a
    SAFETY badge, the on-call lift vendor, and the manager alerted at once (see the
    **Escalations** tab and the manager's inbox).
@@ -277,14 +277,16 @@ Open http://localhost:5180. The role switcher is in the header. Start with
    `containsInstructions`, and nothing else happens.
 10. **Vague message.** **❓ Vague** ("its not working again") gets one clarifying question.
     Answer it ("lift in C tower") and the ticket is created.
-11. **Groq down.** In Demo controls set **LLM: all models down → rules** and send a complaint.
-    It is still ticketed, and the ticket drawer shows parse source `rules`. Try **primary down
-    → fallback model** as well. Then set it back to **healthy**.
+11. **Groq down.** Simulate an outage from a terminal (there is no switch on screen):
+    `curl -X POST localhost:4000/api/demo/llm-outage -H 'content-type: application/json' -d '{"mode":"all"}'`.
+    Send a complaint: it is still ticketed by the keyword rules. `"mode":"primary"` uses the
+    fallback model instead; `"mode":"none"` restores normal service.
 12. **Insights.** Open **Insights → 📊 Run insights now**. Lift B2, Pump D and the main gate
     are recurring failures, and the lift vendor has the worst SLA rate. The numbers come
     from SQL; only the summary paragraph is LLM-written.
-13. **Agent trace.** Open **Agent trace** and expand any run to see every node, tool call, LLM
-    call (model, latency, fallback) and the dedupe decision with candidate scores.
+13. **Ticket tracker.** Click any ticket to see its progress: Reported → Assigned → Work started →
+    Fixed → Closed, with the time of each step. The full agent audit (every node, tool call and LLM
+    call) stays out of the UI; read it with `curl localhost:4000/api/agent/runs`.
 
 ---
 
@@ -298,8 +300,8 @@ consulted only when a category has no rule, and it can only pick a category that
 score around 0.8, and "Tower B" dominates raw-text similarity. So dedupe applies **hard
 filters first** (category, location bucket, time window, asset conflict), then compares
 embeddings of a short, *location-free English issue phrase* ("no water supply"). In the eval
-sweep with LLM issue phrases, 0.88 is the F1 peak: 100% precision and 90% recall.
-At 0.86 precision drops to 93%, and at 0.90 recall drops to 79%. Precision is preferred to
+sweep with LLM issue phrases, 0.84–0.88 give the best F1 (about 90%); 0.88 is kept because it
+has the highest precision of those (94%). At 0.90 recall drops to 79%. Precision is preferred to
 recall, because a wrong merge hides a real problem, while a missed merge only costs a
 manager a click.
 
@@ -367,10 +369,10 @@ Latest run:
 
 | Parser | Category acc. | Message-type acc. | Non-actionable wrongly routed | Vague → clarified | Safety recall | Safety false alarms | Dedupe P / R / F1 |
 |---|---|---|---|---|---|---|---|
-| LLM pipeline (production chain) | 98.8% | 99.0% | 0/13 | 3/3 | 100% | 0 | 100% / 90.0% / 94.7% |
+| LLM pipeline (production chain) | 100% | 100% | 0/13 | 3/3 | 100% | 0 | 94.0% / 86.7% / 90.2% |
 | Rule-based fallback only | 94.0% | 99.0% | 0/13 | 3/3 | 100% | 0 | 91.8% / 86.7% / 89.1% |
 
-On Groq's free tier, the "LLM pipeline" run was itself a mix: 60 messages were parsed by the primary model, 20 by the fallback model, 16 fell through to rules after rate limits, and 4 were caught by the spam rules. That is the degradation path working as designed.
+On Groq's free tier, the "LLM pipeline" run was itself a mix: 73 messages were parsed by the primary model, 20 by the fallback model, 3 fell through to rules after rate limits, and 4 were caught by the spam rules. That is the degradation path working as designed.
 
 **Caveat:** I wrote both the dataset and the rules, so the rule-based numbers are optimistic.
 Treat this as a regression harness, not a benchmark. Real resident messages would be the next step.

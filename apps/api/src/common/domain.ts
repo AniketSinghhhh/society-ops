@@ -34,7 +34,7 @@ export type MessageKind = (typeof MESSAGE_KINDS)[number];
 export const PRIORITIES = ['P1', 'P2', 'P3', 'P4'] as const;
 export type Priority = (typeof PRIORITIES)[number];
 
-export const TOWERS = ['A', 'B', 'C', 'D', 'E', 'F'] as const;
+export const TOWERS = ['A', 'B', 'C', 'D'] as const;
 
 export const COMMON_AREAS = [
   'MAIN_GATE',

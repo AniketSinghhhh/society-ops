@@ -36,21 +36,21 @@ export function SafetyBadge() {
 
 export function EscalationBadge({ level }: { level: number }) {
   if (!level) return null
-  const label = ['', 'Vendor reminded', 'Manager', 'Committee'][level]
+  const label = ['', 'Vendor reminded', 'Escalated to manager', 'Escalated to committee'][level]
   const style = ['', 'bg-yellow-100 text-yellow-800', 'bg-orange-100 text-orange-800', 'bg-red-100 text-red-800'][level]
-  return <span className={cx('rounded px-1.5 py-0.5 text-[10px] font-semibold', style)}>▲ L{level} {label}</span>
+  return <span className={cx('rounded px-1.5 py-0.5 text-[10px] font-semibold', style)}>▲ {label}</span>
 }
 
 /** Live countdown to the SLA target; red once breached. */
 export function SlaTimer({ due, status, compact }: { due: string; status: string; compact?: boolean }) {
   const now = useNow()
-  if (status === 'CLOSED' || status === 'RESOLVED') return <span className="text-[11px] text-slate-400">SLA stopped</span>
+  if (status === 'CLOSED' || status === 'RESOLVED') return null
   const left = new Date(due).getTime() - now
   const breached = left < 0
   const warn = !breached && left < 30 * 60_000
   return (
     <span className={cx('inline-flex items-center gap-1 font-mono text-[11px] font-semibold tabular-nums', breached ? 'text-red-600' : warn ? 'text-amber-600' : 'text-slate-600')}>
-      ⏱ {breached ? `breached ${fmtDuration(-left)} ago` : compact ? fmtDuration(left) : `${fmtDuration(left)} left`}
+      ⏱ {breached ? `overdue by ${fmtDuration(-left)}` : compact ? fmtDuration(left) : `fix due in ${fmtDuration(left)}`}
     </span>
   )
 }

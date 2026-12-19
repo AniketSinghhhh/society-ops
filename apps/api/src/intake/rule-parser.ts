@@ -187,14 +187,14 @@ export function extractLocation(text: string): ExtractedLocation {
   let tower: string | null = null;
   let flatNumber: string | null = null;
   // "B-1203", "B1203", "b 1203"
-  const flat = t.match(/\b([a-f])\s?-?\s?(\d{3,4})\b/);
+  const flat = t.match(/\b([a-d])\s?-?\s?(\d{3,4})\b/);
   if (flat) {
     tower = flat[1].toUpperCase();
     flatNumber = flat[2];
   }
   // "tower b", "b tower", "b wing", "block c"
   const tw = t.match(
-    /\b(?:tower|block|wing)\s*-?\s*([a-f])\b|\b([a-f])\s*-?\s*(?:tower|block|wing)\b/,
+    /\b(?:tower|block|wing)\s*-?\s*([a-d])\b|\b([a-d])\s*-?\s*(?:tower|block|wing)\b/,
   );
   if (tw) tower = (tw[1] ?? tw[2]).toUpperCase();
   if (!flatNumber) {
