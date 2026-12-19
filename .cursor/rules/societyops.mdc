@@ -1,0 +1,14 @@
+---
+description: SocietyOps project rules (full version in CLAUDE.md at the repo root)
+alwaysApply: true
+---
+
+- pnpm workspace: `apps/api` (NestJS 12 ESM, Prisma 7 + @prisma/adapter-pg, BullMQ, LangGraph) and `apps/web` (Vite, React, Tailwind v4).
+- Run: `docker compose up -d` (Postgres 5433, Redis 6379), `pnpm install`, `pnpm --filter api prisma:migrate`, `pnpm seed`, `pnpm dev:api` (4000), `pnpm dev:web` (5180).
+- Never commit `apps/api/.env` or print its values; `.env.example` holds names only.
+- Model names come from env only (`GROQ_MODEL`, `GROQ_FALLBACK_MODEL`, `EMBED_MODEL`).
+- LLM calls only through `LlmService` (BullMQ `llm` queue → fallback model → keyword rules). Routing, SLA, escalation and closing are plain code.
+- NestJS: relative imports end in `.js`; validate with Zod via `@Body({ schema })`; never `import type` an injected class.
+- Prisma: vectors are raw SQL (`Unsupported("vector(384)")`); generated client in `src/generated/prisma`.
+- Keep internals (model names, agent traces, scores) off the UI.
+- See CLAUDE.md for everything else.
