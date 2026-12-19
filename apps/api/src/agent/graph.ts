@@ -32,7 +32,11 @@ import { nextEscalation, policyFor } from '../sla/sla-policy.js';
 import type { RouteResult } from '../routing/routing.service.js';
 import { vendorParticipant } from '../common/domain.js';
 import type { VendorUpdateResult } from '../vendors/vendor-update-parser.service.js';
-import { classifyFeedback } from '../intake/rule-parser.js';
+import {
+  CLOSE_CONFIRM_REPLY,
+  NOT_FIXED_REPLY,
+  classifyFeedback,
+} from '../intake/rule-parser.js';
 
 export interface AgentDeps extends ToolDeps {
   db: Db;
@@ -818,7 +822,7 @@ export function buildAgentGraph(deps: AgentDeps) {
       ticketId: t.id,
       meta: {
         kind: 'feedback_request',
-        quickReplies: ['Yes, fixed 👍', 'No, still not working'],
+        quickReplies: ['Yes, fixed 👍', NOT_FIXED_REPLY],
       },
     });
     const at = new Date(Date.now() + deps.cfg.autoCloseHours * 3_600_000);
@@ -840,15 +844,63 @@ export function buildAgentGraph(deps: AgentDeps) {
       where: { id: ev.ticketId },
     });
     const me = residentParticipant(ev.residentId);
-    if (t.status !== 'RESOLVED') {
+    if (t.status === 'CLOSED') {
       await tools(s).send_message.invoke({
         to: [me],
-        text: `Thanks! Ticket #${t.number} is ${t.status.toLowerCase().replace('_', ' ')}.`,
+        text: `Ticket #${t.number} is already closed. If the problem is back, just describe it here and we'll open a new ticket.`,
         ticketId: t.id,
       });
-      return { outcome: `feedback ignored: ticket is ${t.status}`, done: true };
+      return { outcome: 'feedback ignored: ticket closed', done: true };
     }
     const verdict = ev.verdict ?? classifyFeedback(ev.text);
+    if (t.status !== 'RESOLVED') {
+      // The resident says it works before the vendor reported it fixed
+      // (e.g. still "awaiting parts"). Ask once; "yes, close it" closes.
+      const label = t.status.toLowerCase().replace('_', ' ');
+      if (verdict === 'confirmed' && ev.confirmClose) {
+        await deps.tickets.addEvent(
+          t.id,
+          'FEEDBACK',
+          `resident:${ev.residentId}`,
+          {
+            text: ev.text,
+            verdict,
+            statusBefore: t.status,
+          },
+        );
+        await deps.db.ticket.update({
+          where: { id: t.id },
+          data: { status: 'RESOLVED', resolvedAt: new Date() },
+        });
+        await deps.cancelTimers(t.id, 'escalation');
+        return {
+          ticketId: t.id,
+          feedback: verdict,
+          outcome: `resident confirmed fixed while ticket was ${label}`,
+        };
+      }
+      if (verdict === 'confirmed') {
+        await tools(s).send_message.invoke({
+          to: [me],
+          text: `👍 Good to hear! Ticket #${t.number} (${t.summary}) is still marked "${label}". Is it fully fixed — shall we close it?`,
+          ticketId: t.id,
+          meta: {
+            kind: 'close_confirm',
+            quickReplies: [CLOSE_CONFIRM_REPLY, NOT_FIXED_REPLY],
+          },
+        });
+        return {
+          outcome: `asked resident to confirm closing (ticket ${label})`,
+          done: true,
+        };
+      }
+      await tools(s).send_message.invoke({
+        to: [me],
+        text: `Noted — ticket #${t.number} (${t.summary}) stays open (${label}). We'll keep you updated here.`,
+        ticketId: t.id,
+      });
+      return { outcome: `ticket stays ${label}`, done: true };
+    }
     await deps.tickets.addEvent(t.id, 'FEEDBACK', `resident:${ev.residentId}`, {
       text: ev.text,
       verdict,
@@ -899,7 +951,8 @@ export function buildAgentGraph(deps: AgentDeps) {
       where: { id: ticketId },
       include: { vendor: true },
     });
-    // Invariant: only a vendor-resolved ticket can close (confirmation or 48h silence).
+    // Invariant: only a RESOLVED ticket can close (vendor or resident marked it
+    // fixed, then a resident confirmed or 48h passed in silence).
     if (t.status !== 'RESOLVED')
       return { outcome: `close skipped: ticket is ${t.status}`, done: true };
     const reason = auto ? 'AUTO_CLOSED_NO_RESPONSE' : 'RESIDENT_CONFIRMED';

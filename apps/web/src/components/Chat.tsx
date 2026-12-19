@@ -9,15 +9,17 @@ interface Props {
   messages: ChatMessage[]
   /** Which direction is "me" (rendered right, green). Residents/vendors send IN messages. */
   mine?: 'IN' | 'OUT'
-  onSend?: (text: string, replyTo?: { ticketId: string | null }) => void
+  onSend?: (text: string, replyTo?: { ticketId: string | null }) => unknown
   sending?: boolean
+  /** Shown above the input when the last send failed; the typed text is kept. */
+  error?: string | null
   suggestions?: { label: string; text: string }[]
   placeholder?: string
   readOnly?: boolean
 }
 
 /** WhatsApp-like thread over the simulated in-app channel. */
-export function Chat({ title, subtitle, messages, mine = 'IN', onSend, sending, suggestions, placeholder, readOnly }: Props) {
+export function Chat({ title, subtitle, messages, mine = 'IN', onSend, sending, error, suggestions, placeholder, readOnly }: Props) {
   const [text, setText] = useState('')
   const end = useRef<HTMLDivElement>(null)
   useEffect(() => {
@@ -26,10 +28,15 @@ export function Chat({ title, subtitle, messages, mine = 'IN', onSend, sending, 
   const last = messages[messages.length - 1]
   const quick = last && last.direction === 'OUT' ? last.meta?.quickReplies : undefined
 
-  const send = (t: string, replyTo?: { ticketId: string | null }) => {
+  const send = async (t: string, replyTo?: { ticketId: string | null }) => {
     if (!t.trim() || !onSend) return
-    onSend(t.trim(), replyTo)
+    const typed = text
     setText('')
+    try {
+      await onSend(t.trim(), replyTo)
+    } catch {
+      setText(typed || t) // keep what they wrote so they can resend
+    }
   }
 
   return (
@@ -76,7 +83,8 @@ export function Chat({ title, subtitle, messages, mine = 'IN', onSend, sending, 
               ))}
             </div>
           )}
-          <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); send(text) }}>
+          {error && <div className="mb-2 rounded-md bg-red-50 px-3 py-1.5 text-xs text-red-700">⚠️ {error}</div>}
+          <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); void send(text) }}>
             <input value={text} onChange={(e) => setText(e.target.value)} placeholder={placeholder ?? 'Type a message'} className="flex-1 rounded-full border-0 bg-white px-4 py-2 text-sm shadow-sm outline-none ring-1 ring-slate-200 focus:ring-[#25d366]" />
             <button disabled={sending || !text.trim()} className="grid h-9 w-9 place-items-center rounded-full bg-[#00a884] text-white disabled:opacity-40" aria-label="Send">➤</button>
           </form>

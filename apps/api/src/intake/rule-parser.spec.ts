@@ -4,6 +4,7 @@ import {
   detectInjection,
   detectSafety,
   extractLocation,
+  isDifferentProblem,
   isObviousSpam,
   ruleParse,
 } from './rule-parser.js';
@@ -139,5 +140,19 @@ describe('spam, injection and feedback', () => {
     ['when is the society meeting', 'unclear'],
   ])('feedback %s -> %s', (text, verdict) => {
     expect(classifyFeedback(text)).toBe(verdict);
+  });
+
+  it('tells a new problem apart from feedback on an open ticket', () => {
+    expect(isDifferentProblem('lift is not working', 'WATER_SUPPLY')).toBe(
+      true,
+    );
+    expect(
+      isDifferentProblem('abhi bhi paani nahi aa raha', 'WATER_SUPPLY'),
+    ).toBe(false);
+    expect(isDifferentProblem('tap is leaking now', 'WATER_SUPPLY')).toBe(
+      false,
+    );
+    expect(isDifferentProblem('no, still not working', 'LIFT')).toBe(false);
+    expect(isDifferentProblem('yes fixed, thanks', 'LIFT')).toBe(false);
   });
 });

@@ -6,6 +6,7 @@ export const http = axios.create({ baseURL: '/api' })
 // ── types (mirror the API responses the UI uses) ──
 export interface Vendor { id: string; name: string; phone: string; categories: string[]; workStartHour: number; workEndHour: number; onCall24x7: boolean }
 export interface Resident { id: string; name: string; flatId: string; flat: { towerId: string; floor: number } }
+export interface ReporterPreview { resident: { id: string; name: string; flatId: string } }
 export interface Ticket {
   id: string; number: number; category: string; issue: string; summary: string
   towerId: string | null; flatId: string | null; commonArea: string | null; scope: string; locationKey: string; assetId: string | null
@@ -14,6 +15,7 @@ export interface Ticket {
   escalationLevel: number; slaDueAt: string; slaBreachedAt: string | null; eta: string | null
   reporterCount: number; lastReportedAt: string; resolvedAt: string | null; closedAt: string | null; closeReason: string | null
   createdAt: string; updatedAt: string
+  reporters?: ReporterPreview[]
 }
 export interface TicketEvent { id: string; type: string; actor: string; data: Record<string, unknown> | null; createdAt: string }
 export interface TicketDetail extends Ticket {
@@ -25,7 +27,7 @@ export interface TicketDetail extends Ticket {
 export interface TowerNotice {
   id: string; number: number; summary: string; category: string; scope: string; floor: number | null; commonArea: string | null
   status: string; safetyRisk: boolean; reporterCount: number; vendorName: string | null; expectedBy: string
-  createdAt: string; lastReportedAt: string; joined: boolean
+  createdAt: string; lastReportedAt: string; joined: boolean; reporters: ReporterPreview[]
 }
 export interface ChatMessage { id: string; participant: string; direction: 'IN' | 'OUT'; text: string; ticketId: string | null; meta: { kind?: string; quickReplies?: string[] } | null; createdAt: string }
 export interface AuditLog { id: string; kind: 'NODE' | 'TOOL' | 'LLM' | 'DECISION'; name: string; input: unknown; output: unknown; error: string | null; durationMs: number | null; createdAt: string; ticketId: string | null }
@@ -52,7 +54,7 @@ const LIVE = 2000
 const get = <T,>(url: string, params?: Record<string, unknown>) => http.get<T>(url, { params }).then((r) => r.data)
 
 // ── queries ──
-export const useResidents = () => useQuery({ queryKey: ['residents'], queryFn: () => get<Resident[]>('/directory/residents'), staleTime: Infinity })
+export const useResidents = () => useQuery({ queryKey: ['residents'], queryFn: () => get<Resident[]>('/directory/residents'), staleTime: 30_000 })
 export const useVendors = () => useQuery({ queryKey: ['vendors'], queryFn: () => get<Vendor[]>('/directory/vendors'), staleTime: Infinity })
 export const useTickets = (params: { residentId?: string; vendorId?: string; includeClosed?: boolean } = {}) =>
   useQuery({ queryKey: ['tickets', params], queryFn: () => get<Ticket[]>('/tickets', params), refetchInterval: LIVE })

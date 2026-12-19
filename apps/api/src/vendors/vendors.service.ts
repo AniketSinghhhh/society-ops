@@ -3,6 +3,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
+import { REPORTERS_PREVIEW } from '../tickets/tickets.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { MessagingService } from '../messaging/messaging.service.js';
 import { AgentDispatcher } from '../agent/agent-dispatcher.js';
@@ -23,6 +24,7 @@ export class VendorsService {
         isHistorical: false,
         status: { in: [...OPEN_STATUSES, 'RESOLVED'] },
       },
+      include: { reporters: REPORTERS_PREVIEW },
       orderBy: [{ priority: 'asc' }, { slaDueAt: 'asc' }],
     });
   }

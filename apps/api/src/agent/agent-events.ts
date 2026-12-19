@@ -15,6 +15,8 @@ export type AgentEvent =
       residentId: string;
       text: string;
       verdict?: 'confirmed' | 'not_fixed' | null;
+      /** Resident answered "yes, close it" for a ticket the vendor had not marked fixed. */
+      confirmClose?: boolean;
     }
   | { type: 'auto_close'; ticketId: string }
   /** Resident pressed "Me too" on a tower notice board entry. */

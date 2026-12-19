@@ -6,9 +6,16 @@ import {
 import { PrismaService } from '../prisma/prisma.service.js';
 import { MessagingService } from '../messaging/messaging.service.js';
 import { AgentDispatcher } from '../agent/agent-dispatcher.js';
-import { residentParticipant } from '../common/domain.js';
+import { OPEN_STATUSES, residentParticipant } from '../common/domain.js';
 import { normalizeText } from '../common/text.js';
-import { classifyFeedback } from './rule-parser.js';
+import {
+  CLOSE_CONFIRM_REPLY,
+  classifyFeedback,
+  isDifferentProblem,
+} from './rule-parser.js';
+
+/** "it's working now" style updates are short; longer texts are treated as new reports. */
+const SHORT_UPDATE_WORDS = 8;
 
 const CLARIFY_WINDOW_MS = 30 * 60_000;
 
@@ -37,32 +44,6 @@ export class IntakeService {
       throw new NotFoundException(`resident ${residentId} not found`);
     const me = residentParticipant(residentId);
 
-    // Feedback on a resolved ticket?
-    const pending = await this.prisma.db.ticket.findFirst({
-      where: {
-        status: 'RESOLVED',
-        reporters: { some: { residentId } },
-        ...(replyToTicketId ? { id: replyToTicketId } : {}),
-      },
-      orderBy: { resolvedAt: 'desc' },
-    });
-    if (pending) {
-      const verdict = classifyFeedback(text);
-      if (replyToTicketId || verdict !== 'unclear') {
-        await this.messaging.recordInbound(me, text, pending.id, {
-          kind: 'feedback',
-        });
-        await this.dispatcher.dispatch({
-          type: 'resident_feedback',
-          ticketId: pending.id,
-          residentId,
-          text,
-          verdict: verdict === 'unclear' ? null : verdict,
-        });
-        return { routedAs: 'resident_feedback', ticketId: pending.id, verdict };
-      }
-    }
-
     // Answer to a clarifying question?
     const awaiting = await this.prisma.db.message.findFirst({
       where: {
@@ -72,6 +53,65 @@ export class IntakeService {
       },
       orderBy: { createdAt: 'desc' },
     });
+
+    // Feedback on one of the resident's tickets? Either one the vendor marked
+    // fixed (RESOLVED), or one still open where the resident says it works now
+    // (the agent then asks them to confirm before closing).
+    const verdict = classifyFeedback(text);
+    const ticket = await this.prisma.db.ticket.findFirst({
+      where: {
+        status: { in: [...OPEN_STATUSES, 'RESOLVED'] },
+        reporters: { some: { residentId } },
+        ...(replyToTicketId ? { id: replyToTicketId } : {}),
+      },
+      // a ticket waiting for confirmation wins over other open tickets
+      orderBy: [
+        { resolvedAt: { sort: 'desc', nulls: 'last' } },
+        { updatedAt: 'desc' },
+      ],
+    });
+    if (ticket) {
+      const resolved = ticket.status === 'RESOLVED';
+      const short = text.trim().split(/\s+/).length <= SHORT_UPDATE_WORDS;
+      const otherProblem =
+        !replyToTicketId && isDifferentProblem(text, ticket.category);
+      const confirmClose =
+        !resolved &&
+        Boolean(replyToTicketId) &&
+        text.trim() === CLOSE_CONFIRM_REPLY;
+      const isFeedback =
+        !otherProblem &&
+        (confirmClose ||
+          (resolved && (Boolean(replyToTicketId) || verdict !== 'unclear')) ||
+          (!resolved &&
+            (replyToTicketId
+              ? verdict !== 'unclear'
+              : short && !awaiting && verdict === 'confirmed')));
+      if (isFeedback) {
+        await this.messaging.recordInbound(me, text, ticket.id, {
+          kind: 'feedback',
+        });
+        const event = {
+          type: 'resident_feedback' as const,
+          ticketId: ticket.id,
+          residentId,
+          text,
+          verdict: confirmClose
+            ? ('confirmed' as const)
+            : verdict === 'unclear'
+              ? null
+              : verdict,
+          confirmClose,
+        };
+        await this.dispatcher.dispatch(event);
+        return {
+          routedAs: 'resident_feedback',
+          ticketId: ticket.id,
+          verdict: event.verdict ?? 'unclear',
+          confirmClose,
+        };
+      }
+    }
 
     const message = await this.prisma.db.message.create({
       data: {

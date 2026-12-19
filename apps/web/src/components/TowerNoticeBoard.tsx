@@ -1,5 +1,5 @@
 import { useJoinTicket, useTowerNotices, type TowerNotice } from '../lib/api'
-import { CATEGORY_ICON, fmtTime, titleCase } from '../lib/format'
+import { CATEGORY_ICON, fmtTime, reportedBy, titleCase } from '../lib/format'
 import { cx } from '../lib/cx'
 import { useNow } from '../lib/useNow'
 import { Card, SafetyBadge, StatusPill } from './ui'
@@ -46,6 +46,7 @@ export function TowerNoticeBoard({ towerId, residentId }: { towerId: string; res
                     <StatusPill status={n.status} />
                   </div>
                   <div className="mt-0.5 text-sm font-medium text-slate-800">{n.summary}</div>
+                  {n.reporters[0] && <div className="text-[11px] text-slate-500">🙋 Reported by <span className="font-semibold text-slate-700">{reportedBy(n.reporters, n.reporterCount)}</span></div>}
                   <div className="mt-0.5 flex flex-wrap gap-x-3 text-[11px] text-slate-500">
                     <span>{place(n)}</span>
                     <span className="font-semibold">👥 {n.reporterCount} affected</span>

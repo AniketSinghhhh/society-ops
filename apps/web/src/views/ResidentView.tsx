@@ -24,8 +24,14 @@ const SUGGESTIONS = [
 ]
 
 export function ResidentView() {
-  const { residentId, setResidentId } = useIdentity()
+  const { residentId: savedId, setResidentId } = useIdentity()
   const { data: residents } = useResidents()
+  // A resident saved in this browser may no longer exist (e.g. after a reseed):
+  // act as a real one instead, otherwise every message would fail.
+  const residentId =
+    residents?.length && !residents.some((r) => r.id === savedId)
+      ? (residents.find((r) => r.flat.towerId === savedId.split('-')[1]) ?? residents[0]).id
+      : savedId
   const me = residents?.find((r) => r.id === residentId)
   const [tower, setTower] = useState(me?.flat.towerId ?? residentId.split('-')[1] ?? 'B')
   const towerResidents = useMemo(() => (residents?.filter((r) => r.flat.towerId === tower) ?? []).sort((a, b) => parseInt(a.flatId.slice(2)) - parseInt(b.flatId.slice(2))), [residents, tower])
@@ -53,7 +59,6 @@ export function ResidentView() {
             {TOWERS.map((t) => <option key={t} value={t}>Tower {t}</option>)}
           </select>
           <select value={residentId} onChange={(e) => setResidentId(e.target.value)} className="min-w-0 flex-1 rounded-md border border-slate-300 px-2 py-1 text-sm">
-            {!towerResidents.some((r) => r.id === residentId) && <option value={residentId}>{residentId.replace('R-', '')}</option>}
             {towerResidents.map((r) => <option key={r.id} value={r.id}>{r.flatId} · {r.name}</option>)}
           </select>
         </Card>
@@ -64,9 +69,10 @@ export function ResidentView() {
             messages={inbox ?? []}
             mine="IN"
             sending={send.isPending}
+            error={send.isError ? 'Message not sent. Check that the server is running, then try again.' : null}
             suggestions={SUGGESTIONS}
             placeholder="Describe the problem — English, हिंदी or Hinglish"
-            onSend={(text, replyTo) => send.mutate({ residentId, text, replyToTicketId: replyTo?.ticketId ?? undefined })}
+            onSend={(text, replyTo) => send.mutateAsync({ residentId, text, replyToTicketId: replyTo?.ticketId ?? undefined })}
           />
         </div>
       </div>
