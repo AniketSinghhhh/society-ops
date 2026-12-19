@@ -22,6 +22,7 @@ const llm = new FakeLlm();
 let svc: {
   agent: import('../src/agent/agent.service.js').AgentService;
   intake: import('../src/intake/intake.service.js').IntakeService;
+  tickets: import('../src/tickets/tickets.service.js').TicketsService;
   vendors: import('../src/vendors/vendors.service.js').VendorsService;
   sla: import('../src/sla/sla.service.js').SlaService;
   prisma: import('../src/prisma/prisma.service.js').PrismaService;
@@ -105,6 +106,7 @@ beforeAll(async () => {
   svc = {
     agent: await get('../src/agent/agent.service.js', 'AgentService'),
     intake: await get('../src/intake/intake.service.js', 'IntakeService'),
+    tickets: await get('../src/tickets/tickets.service.js', 'TicketsService'),
     vendors: await get('../src/vendors/vendors.service.js', 'VendorsService'),
     sla: await get('../src/sla/sla.service.js', 'SlaService'),
     prisma: await get('../src/prisma/prisma.service.js', 'PrismaService'),
@@ -169,6 +171,60 @@ describe('ticket lifecycle (mocked LLM)', () => {
     towerC = r.ticketId!;
     expect(towerC).not.toBe(water);
     expect((await ticket(towerC)).locationKey).toBe('T:C');
+  });
+
+  it('gives five simultaneous reports of the same problem one ticket number', async () => {
+    const reports: [string, string][] = [
+      ['R-D-101', 'D tower mein paani nahi aa raha'],
+      ['R-D-304', 'No water in tower D since morning'],
+      ['R-D-702', 'paani band hai kya? tanki khali hai'],
+      ['R-D-1001', 'water supply is off in my flat'],
+      ['R-D-1203', 'hamare yahan bhi paani nahi hai'],
+    ];
+    const runs = await Promise.all(reports.map(([r, t]) => say(r, t)));
+    const ids = new Set(runs.map((r) => r.ticketId));
+    expect(ids.size).toBe(1);
+    expect(runs.filter((r) => /created ticket/.test(r.outcome!))).toHaveLength(
+      1,
+    );
+    const open = await svc.prisma.db.ticket.findMany({
+      where: { locationKey: 'T:D', category: 'WATER_SUPPLY', isHistorical: false },
+    });
+    expect(open).toHaveLength(1);
+    expect(open[0].reporterCount).toBe(5);
+    const replies = await Promise.all(
+      reports.map(async ([r]) => (await inbox(`resident:${r}`)).at(-1)!.text),
+    );
+    for (const text of replies)
+      expect(text).toContain(`#${open[0].number}`);
+  });
+
+  it('lists shared tower problems on the notice board and lets a resident join with "Me too"', async () => {
+    const before = await svc.tickets.towerBoard('B', 'R-B-1001');
+    const entry = before.find((n) => n.id === water)!;
+    expect(entry).toMatchObject({ joined: false, reporterCount: 3 });
+    // tower C's ticket is not on tower B's board, and cannot be joined from B
+    expect(before.some((n) => n.id === towerC)).toBe(false);
+    await expect(svc.intake.joinTicket('R-B-1001', towerC)).rejects.toThrow(
+      /tower-wide or common-area/,
+    );
+
+    const j = await svc.intake.joinTicket('R-B-1001', water);
+    const r = await svc.agent.run({
+      type: 'join_ticket',
+      ticketId: water,
+      messageId: j.messageId,
+    });
+    expect(r.ticketId).toBe(water);
+    expect((await ticket(water)).reporterCount).toBe(4);
+    expect((await inbox('resident:R-B-1001')).at(-1)!.text).toMatch(
+      new RegExp(`added to ticket #${j.ticketNumber}`),
+    );
+    const after = await svc.tickets.towerBoard('B', 'R-B-1001');
+    expect(after.find((n) => n.id === water)).toMatchObject({
+      joined: true,
+      reporterCount: 4,
+    });
   });
 
   it('rejects spam and treats prompt injection as data', async () => {
@@ -251,7 +307,7 @@ describe('ticket lifecycle (mocked LLM)', () => {
     const t = await ticket(water);
     expect(t.status).toBe('AWAITING_PARTS');
     expect(t.eta).not.toBeNull();
-    for (const r of ['R-B-1203', 'R-B-304', 'R-B-702'])
+    for (const r of ['R-B-1203', 'R-B-304', 'R-B-702', 'R-B-1001'])
       expect((await inbox(`resident:${r}`)).at(-1)!.text).toMatch(
         /Update on #\d+.*New ETA/,
       );

@@ -1,4 +1,8 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { MessagingService } from '../messaging/messaging.service.js';
 import { AgentDispatcher } from '../agent/agent-dispatcher.js';
@@ -93,6 +97,62 @@ export class IntakeService {
     return {
       routedAs: awaiting ? 'clarification_answer' : 'inbound_message',
       messageId: message.id,
+    };
+  }
+
+  /**
+   * "Me too" on the tower notice board. Saved as a message first (like any
+   * report), then the agent attaches the resident to that exact ticket and
+   * replies with its number. Only tower/floor tickets of the resident's own
+   * tower, or common-area tickets, can be joined.
+   */
+  async joinTicket(residentId: string, ticketId: string) {
+    const resident = await this.prisma.db.resident.findUnique({
+      where: { id: residentId },
+      include: { flat: true },
+    });
+    if (!resident)
+      throw new NotFoundException(`resident ${residentId} not found`);
+    const ticket = await this.prisma.db.ticket.findUnique({
+      where: { id: ticketId },
+    });
+    if (!ticket || ticket.isHistorical)
+      throw new NotFoundException(`ticket ${ticketId} not found`);
+    const shared =
+      ticket.scope === 'COMMON' ||
+      (ticket.scope !== 'FLAT' && ticket.towerId === resident.flat.towerId);
+    if (!shared)
+      throw new BadRequestException(
+        'only tower-wide or common-area tickets can be joined',
+      );
+    if (ticket.status === 'CLOSED')
+      throw new BadRequestException(`ticket #${ticket.number} is closed`);
+    const text = `Me too: ${ticket.summary} (ticket #${ticket.number})`;
+    const message = await this.prisma.db.message.create({
+      data: {
+        residentId,
+        text,
+        normalizedText: normalizeText(text),
+        kind: 'complaint',
+        parseSource: 'notice_board',
+      },
+    });
+    await this.messaging.recordInbound(
+      residentParticipant(residentId),
+      text,
+      ticket.id,
+      { messageId: message.id, kind: 'me_too' },
+    );
+    await this.dispatcher.dispatch({
+      type: 'join_ticket',
+      ticketId: ticket.id,
+      messageId: message.id,
+    });
+    return {
+      routedAs: 'join_ticket',
+      messageId: message.id,
+      ticketId: ticket.id,
+      ticketNumber: ticket.number,
     };
   }
 

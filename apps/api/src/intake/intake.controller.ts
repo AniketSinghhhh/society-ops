@@ -9,6 +9,12 @@ const inboundSchema = z.object({
 });
 type Inbound = z.infer<typeof inboundSchema>;
 
+const joinSchema = z.object({
+  residentId: z.string().min(1),
+  ticketId: z.string().min(1),
+});
+type Join = z.infer<typeof joinSchema>;
+
 @Controller('intake')
 export class IntakeController {
   constructor(private readonly intake: IntakeService) {}
@@ -22,6 +28,13 @@ export class IntakeController {
       body.text,
       body.replyToTicketId,
     );
+  }
+
+  /** "Me too" from the tower notice board. 202: the confirmation arrives in the inbox. */
+  @Post('join')
+  @HttpCode(202)
+  join(@Body({ schema: joinSchema }) body: Join) {
+    return this.intake.joinTicket(body.residentId, body.ticketId);
   }
 
   @Get('messages/:id')

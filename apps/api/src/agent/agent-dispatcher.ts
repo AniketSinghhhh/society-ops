@@ -20,7 +20,7 @@ export class AgentDispatcher {
     return this.queues.queue(QUEUES.AGENT).add(event.type, event, {
       jobId:
         opts.jobId ??
-        (event.type === 'inbound_message'
+        (event.type === 'inbound_message' || event.type === 'join_ticket'
           ? `msg__${ref.messageId}`
           : undefined),
       priority: opts.priority,

@@ -28,7 +28,8 @@ A 600–1000 flat society runs on WhatsApp groups and a facility manager's phone
 | Capability | How |
 |---|---|
 | Intake | Message → `{category, location, urgency, safetyRisk, summary, confidence}` via Groq structured output (Zod). Low confidence → **one** clarifying question. Spam, abuse, irrelevant messages and prompt injection get a polite reply and are never routed. |
-| Dedupe | Same category + same location bucket (tower / floor / flat / common area) + time window + no asset conflict, then cosine similarity on a location-free issue phrase (pgvector, HNSW). A merge tells the resident "already reported, ETA X" and bumps the reporter count. |
+| Dedupe | Same (or related: water supply ↔ plumbing) category + same location bucket (tower / floor / flat / common area) + no asset conflict, then cosine similarity on a location-free issue phrase (pgvector, HNSW). Open tickets match at any age; resolved ones only within 24 h. A merge tells the resident "already reported, ticket #N, ETA X" and bumps the reporter count. |
+| Tower notice board | Residents see the open tower-wide and common-area problems for their tower before reporting. "Me too" adds them to that ticket (as an audited agent event) and the chat confirms the ticket number. Flat-level tickets stay private. |
 | Routing | A rules table (category → vendor, IST working hours, on-call). The LLM is used only when a category has no rule. |
 | Safety | Regex **or** LLM can flag it → P1, on-call vendor, immediate escalation to the manager, bypassing normal triage. |
 | SLA and escalation | Delayed BullMQ jobs per ticket: vendor reminder → manager → committee. Each step notifies its target and all reporters. |
@@ -349,7 +350,7 @@ sync problems with no benefit at society scale.
 | Groq rate-limited / 5xx | Exponential backoff → fallback model → rules. Every message is persisted before processing; nothing is lost. Demo: LLM outage switch. |
 | Model removed (`model_not_found`) | Goes straight to the fallback model, no retries wasted. |
 | API or worker crash mid-run | Events are BullMQ jobs with 3 attempts. Unfinished messages (`RECEIVED`/`PROCESSING`) are re-dispatched on boot. After the final failure the message is marked `FAILED` and the manager is told to handle it by hand. |
-| Concurrent duplicates (burst) | A Redis lock per location bucket serialises dedupe + create, so there is never more than one ticket per incident. |
+| Concurrent duplicates (burst) | A Redis lock per location bucket (not per category) serialises dedupe + create, so simultaneous reports of one incident get one ticket number even if the parser labels them differently. The e2e suite fires five reports at once and fails if the lock is removed. |
 | Prompt injection | Text is escaped and wrapped as data, and the system prompt says it is untrusted. The LLM has no tools. Pure-instruction messages are rejected, and mixed ones are flagged `containsInstructions` but handled normally. |
 | Spam / abuse | Rules plus the LLM's message kind. Pure spam or abuse gets a polite reply and is not routed. An angry message that also describes a problem is classed as a complaint and ticketed, and any safety risk overrides the kind. |
 | Vague message | Exactly one clarifying question. The reply (within 30 min) is parsed together with the original, and the agent never asks twice; it proceeds with its best parse. |

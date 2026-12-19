@@ -5,6 +5,7 @@ import { Card, Empty } from '../components/ui'
 import { useInbox, useResidents, useSendResidentMessage, useTickets } from '../lib/api'
 import { useIdentity } from '../lib/identity-context'
 import { TicketDrawer } from '../components/TicketDrawer'
+import { TowerNoticeBoard } from '../components/TowerNoticeBoard'
 
 const TOWERS = ['A', 'B', 'C', 'D']
 
@@ -71,6 +72,7 @@ export function ResidentView() {
       </div>
 
       <div className="scroll-thin min-h-0 overflow-y-auto">
+        <TowerNoticeBoard towerId={tower} residentId={residentId} />
         <div className="mb-3 flex items-baseline justify-between">
           <h2 className="text-lg font-semibold">My tickets</h2>
           <span className="text-xs text-slate-400">updates arrive in your chat</span>
@@ -85,7 +87,9 @@ export function ResidentView() {
         <Card className="mt-4 p-4 text-sm text-slate-600">
           <div className="mb-1 font-semibold text-slate-800">How it works</div>
           Tell us what is wrong in your own words: English, Hindi or Hinglish. We send it to the right vendor and keep
-          you updated in this chat. If your neighbours report the same problem, you all get the same updates.
+          you updated in this chat. Check the notice board first: if the problem is already there, press “Me too” and
+          you get the same ticket and the same updates as your neighbours. If you report it anyway, we add you to the
+          existing ticket instead of opening a new one.
         </Card>
       </div>
       {openId && <TicketDrawer id={openId} onClose={() => setOpenId(null)} />}

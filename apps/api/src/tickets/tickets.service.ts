@@ -221,6 +221,50 @@ export class TicketsService {
     });
   }
 
+  /**
+   * Tower notice board: open problems residents of a tower share (tower/floor
+   * level in that tower, plus society-wide common areas). Flat-level tickets
+   * are private and never listed. `joined` tells the UI whether this resident
+   * is already on the ticket.
+   */
+  async towerBoard(towerId: string, residentId?: string) {
+    const rows = await this.db.ticket.findMany({
+      where: {
+        isHistorical: false,
+        status: { in: [...OPEN_STATUSES, 'RESOLVED'] },
+        OR: [
+          { towerId, scope: { in: ['TOWER', 'FLOOR'] } },
+          { scope: 'COMMON' },
+        ],
+      },
+      include: {
+        vendor: { select: { name: true } },
+        reporters: residentId
+          ? { where: { residentId }, select: { residentId: true } }
+          : false,
+      },
+      orderBy: { createdAt: 'desc' },
+      take: 20,
+    });
+    return rows.map((t) => ({
+      id: t.id,
+      number: t.number,
+      summary: t.summary,
+      category: t.category,
+      scope: t.scope,
+      floor: t.floor,
+      commonArea: t.commonArea,
+      status: t.status,
+      safetyRisk: t.safetyRisk,
+      reporterCount: t.reporterCount,
+      vendorName: t.vendor?.name ?? null,
+      expectedBy: t.eta ?? t.slaDueAt,
+      createdAt: t.createdAt,
+      lastReportedAt: t.lastReportedAt,
+      joined: Boolean(t.reporters?.length),
+    }));
+  }
+
   async get(id: string) {
     const t = await this.db.ticket.findUnique({
       where: { id },

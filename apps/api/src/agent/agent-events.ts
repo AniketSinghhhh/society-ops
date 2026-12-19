@@ -16,7 +16,9 @@ export type AgentEvent =
       text: string;
       verdict?: 'confirmed' | 'not_fixed' | null;
     }
-  | { type: 'auto_close'; ticketId: string };
+  | { type: 'auto_close'; ticketId: string }
+  /** Resident pressed "Me too" on a tower notice board entry. */
+  | { type: 'join_ticket'; ticketId: string; messageId: string };
 
 export type AgentEventType = AgentEvent['type'];
 
@@ -25,5 +27,7 @@ export function eventRef(e: AgentEvent): {
   messageId?: string;
 } {
   if (e.type === 'inbound_message') return { messageId: e.messageId };
+  if (e.type === 'join_ticket')
+    return { ticketId: e.ticketId, messageId: e.messageId };
   return { ticketId: e.ticketId };
 }
