@@ -141,10 +141,26 @@ export type DedupeDecision =
   | { duplicate: false; reason: string; bestSimilarity: number | null };
 
 /**
- * A new report duplicates an open ticket only if ALL hold:
- *  - same category and same location bucket (hard filters: "similar text,
- *    different tower" can never merge),
- *  - the ticket was last reported within the time window,
+ * Categories that residents (and the parser) use interchangeably for the same
+ * problem. "Paani nahi aa raha" can come back as WATER_SUPPLY or PLUMBING; in
+ * the same location bucket they are compared with each other. Similarity is
+ * still required, so a drain leak never merges into "no water".
+ */
+const RELATED_CATEGORIES: Record<string, readonly string[]> = {
+  WATER_SUPPLY: ['WATER_SUPPLY', 'PLUMBING'],
+  PLUMBING: ['PLUMBING', 'WATER_SUPPLY'],
+};
+
+export function relatedCategories(category: string): string[] {
+  return [...(RELATED_CATEGORIES[category] ?? [category])];
+}
+
+/**
+ * A new report duplicates an existing ticket only if ALL hold:
+ *  - same (or related) category and same location bucket (hard filters:
+ *    "similar text, different tower" can never merge),
+ *  - the ticket is still open (any age), or was RESOLVED within the time
+ *    window (so "still no water" after a fix reopens it),
  *  - the specific assets don't conflict (Lift B1 vs Lift B2),
  *  - cosine similarity of the issue phrases >= threshold.
  */
@@ -154,17 +170,18 @@ export function decideDuplicate(
   cfg: DedupeConfig,
 ): DedupeDecision {
   const windowStart = input.now.getTime() - cfg.windowHours * 3_600_000;
+  const categories = relatedCategories(input.category);
   const eligible = candidates.filter(
     (c) =>
-      c.category === input.category &&
+      categories.includes(c.category) &&
       c.locationKey === input.locationKey &&
-      c.lastReportedAt.getTime() >= windowStart &&
+      (c.status !== 'RESOLVED' || c.lastReportedAt.getTime() >= windowStart) &&
       !(c.assetId && input.assetId && c.assetId !== input.assetId),
   );
   if (eligible.length === 0)
     return {
       duplicate: false,
-      reason: 'no open ticket in same category + location + window',
+      reason: 'no open ticket in same category + location',
       bestSimilarity: null,
     };
   const best = eligible.reduce((a, b) => (b.similarity > a.similarity ? b : a));

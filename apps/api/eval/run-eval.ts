@@ -24,6 +24,7 @@ import {
 } from '../src/intake/rule-parser.js';
 import {
   decideDuplicate,
+  relatedCategories,
   resolveLocation,
   type DedupeCandidate,
 } from '../src/tickets/dedupe.js';
@@ -237,7 +238,8 @@ function simulateDedupe(
     const candidates: DedupeCandidate[] = tickets
       .filter(
         (t) =>
-          t.category === p.parse.category && t.locationKey === loc.locationKey,
+          relatedCategories(p.parse.category).includes(t.category) &&
+          t.locationKey === loc.locationKey,
       )
       .map((t) => ({
         ticketId: t.id,

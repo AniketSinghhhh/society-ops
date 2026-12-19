@@ -103,21 +103,46 @@ describe('decideDuplicate', () => {
     ).toBe(false);
   });
 
-  it('never merges across categories', () => {
+  it('never merges across unrelated categories', () => {
+    expect(
+      decideDuplicate(input, [cand({ category: 'LIFT', similarity: 1 })], cfg)
+        .duplicate,
+    ).toBe(false);
+  });
+
+  it('treats water supply and plumbing in the same bucket as the same problem', () => {
+    expect(
+      decideDuplicate(input, [cand({ category: 'PLUMBING' })], cfg),
+    ).toMatchObject({ duplicate: true, ticketId: 't1' });
     expect(
       decideDuplicate(
         input,
-        [cand({ category: 'PLUMBING', similarity: 1 })],
+        [cand({ category: 'PLUMBING', similarity: 0.7 })],
         cfg,
       ).duplicate,
     ).toBe(false);
   });
 
-  it('respects the time window', () => {
+  it('keeps an open ticket as a duplicate target however old it is', () => {
     expect(
       decideDuplicate(
         input,
-        [cand({ lastReportedAt: new Date(now.getTime() - 25 * 3_600_000) })],
+        [cand({ lastReportedAt: new Date(now.getTime() - 72 * 3_600_000) })],
+        cfg,
+      ).duplicate,
+    ).toBe(true);
+  });
+
+  it('applies the time window to resolved tickets', () => {
+    expect(
+      decideDuplicate(
+        input,
+        [
+          cand({
+            status: 'RESOLVED',
+            lastReportedAt: new Date(now.getTime() - 25 * 3_600_000),
+          }),
+        ],
         cfg,
       ).duplicate,
     ).toBe(false);

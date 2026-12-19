@@ -27,6 +27,15 @@ export class TicketsController {
     return this.tickets.get(id);
   }
 
+  // Tower notice board: shared open problems, so residents see them before re-reporting.
+  @Get('towers/:towerId/notices')
+  notices(
+    @Param('towerId') towerId: string,
+    @Query('residentId') residentId?: string,
+  ) {
+    return this.tickets.towerBoard(towerId.toUpperCase(), residentId);
+  }
+
   // Directory for the UI's role switcher (no real auth in this demo).
   @Get('directory/residents')
   residents(@Query('towerId') towerId?: string) {

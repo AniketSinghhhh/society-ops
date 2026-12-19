@@ -22,6 +22,11 @@ export interface TicketDetail extends Ticket {
   events: TicketEvent[]
   messages: { id: string; text: string; createdAt: string; residentId: string; status: string; similarity: number | null; parseSource: string | null }[]
 }
+export interface TowerNotice {
+  id: string; number: number; summary: string; category: string; scope: string; floor: number | null; commonArea: string | null
+  status: string; safetyRisk: boolean; reporterCount: number; vendorName: string | null; expectedBy: string
+  createdAt: string; lastReportedAt: string; joined: boolean
+}
 export interface ChatMessage { id: string; participant: string; direction: 'IN' | 'OUT'; text: string; ticketId: string | null; meta: { kind?: string; quickReplies?: string[] } | null; createdAt: string }
 export interface AuditLog { id: string; kind: 'NODE' | 'TOOL' | 'LLM' | 'DECISION'; name: string; input: unknown; output: unknown; error: string | null; durationMs: number | null; createdAt: string; ticketId: string | null }
 export interface AgentRun { id: string; trigger: string; ticketId: string | null; messageId: string | null; status: string; outcome: string | null; startedAt: string; finishedAt: string | null; logs: AuditLog[] }
@@ -55,6 +60,8 @@ export const useTicket = (id: string | null) =>
   useQuery({ queryKey: ['ticket', id], queryFn: () => get<TicketDetail>(`/tickets/${id}`), enabled: Boolean(id), refetchInterval: LIVE })
 export const useInbox = (participant: string | null) =>
   useQuery({ queryKey: ['inbox', participant], queryFn: () => get<ChatMessage[]>('/inbox', { participant }), enabled: Boolean(participant), refetchInterval: LIVE })
+export const useTowerNotices = (towerId: string, residentId: string) =>
+  useQuery({ queryKey: ['notices', towerId, residentId], queryFn: () => get<TowerNotice[]>(`/towers/${towerId}/notices`, { residentId }), refetchInterval: LIVE })
 export const useRuns = (ticketId?: string | null, limit = 40) =>
   useQuery({ queryKey: ['runs', ticketId, limit], queryFn: () => get<AgentRun[]>('/agent/runs', { ticketId: ticketId ?? undefined, limit }), refetchInterval: LIVE })
 export const useTimers = (ticketId?: string | null) =>
@@ -72,8 +79,10 @@ export const useSendResidentMessage = () =>
   useAction((a: { residentId: string; text: string; replyToTicketId?: string }) => http.post('/intake/messages', a))
 export const useSendVendorMessage = () =>
   useAction((a: { vendorId: string; text: string; ticketId?: string }) => http.post(`/vendors/${a.vendorId}/messages`, { text: a.text, ticketId: a.ticketId }))
+export const useJoinTicket = () =>
+  useAction((a: { residentId: string; ticketId: string }) => http.post('/intake/join', a), [['notices'], ['tickets'], ['inbox']])
 export const useBurst = () => useAction((a: { towerId: string; count: number; spreadSeconds: number }) => http.post('/demo/burst', a))
 export const useFastForward = () => useAction((a: { ticketId?: string }) => http.post('/demo/fast-forward', a), [['timers'], ['tickets']])
 export const useOutage = () => useAction((a: { mode: string }) => http.post('/demo/llm-outage', a), [['health']])
-export const useReset = () => useAction(() => http.post('/demo/reset', {}), [['tickets'], ['inbox'], ['runs'], ['timers'], ['insights']])
+export const useReset = () => useAction(() => http.post('/demo/reset', {}), [['tickets'], ['inbox'], ['runs'], ['timers'], ['insights'], ['notices']])
 export const useRunInsights = () => useAction(() => http.post('/insights/run', {}), [['insights']])

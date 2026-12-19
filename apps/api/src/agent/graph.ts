@@ -390,7 +390,11 @@ export function buildAgentGraph(deps: AgentDeps) {
     const issueEmbedding = await deps.embeddings.embed(p.issue);
     await deps.db
       .$executeRaw`UPDATE "Message" SET "issueEmbedding" = ${toVectorLiteral(issueEmbedding)}::vector WHERE id = ${s.inbound!.messageId}`;
-    const key = `dedupe:${p.category}:${location.locationKey}`;
+    // One lock per location bucket (not per category): simultaneous reports of
+    // the same problem in a tower run dedupe+create one at a time, even when
+    // the parser labels them differently, so the second one sees the first
+    // one's ticket and merges instead of creating a twin.
+    const key = `dedupe:${location.locationKey}`;
     const token = await deps.lock.acquire(key);
     heldLocks.set(s.runId, { key, token });
     const { decision, candidates } = await deps.dedupe.findDuplicate(
@@ -471,6 +475,57 @@ export function buildAgentGraph(deps: AgentDeps) {
     } finally {
       await releaseLock(s);
     }
+  });
+
+  /** "Me too" from the tower notice board: attach the resident to that exact ticket. */
+  const joinTicket = node('join_ticket', async (s) => {
+    const ev = s.event as Extract<AgentEvent, { type: 'join_ticket' }>;
+    const msg = await deps.db.message.findUniqueOrThrow({
+      where: { id: ev.messageId },
+    });
+    const residentId = msg.residentId!;
+    const inbound: InboundCtx = {
+      messageId: msg.id,
+      residentId,
+      text: msg.text,
+      home: null,
+      clarifiesId: null,
+      originalText: null,
+    };
+    const t = await deps.db.ticket.findUniqueOrThrow({
+      where: { id: ev.ticketId },
+    });
+    if (t.status === 'CLOSED') {
+      await deps.db.message.update({
+        where: { id: msg.id },
+        data: { status: 'REJECTED', processedAt: new Date() },
+      });
+      await tools(s).send_message.invoke({
+        to: [residentParticipant(residentId)],
+        text: `Ticket #${t.number} was already closed. If the problem is back, tell us here and we'll open it again.`,
+        ticketId: t.id,
+      });
+      return { inbound, outcome: 'join refused: ticket closed', done: true };
+    }
+    const r = (await tools(s).merge_ticket.invoke({
+      ticketId: t.id,
+      messageId: msg.id,
+      residentId,
+      similarity: 1,
+      reason: 'resident pressed "Me too" on the tower notice board',
+    })) as { reporterCount: number; newReporter: boolean; reopened: boolean };
+    if (r.reopened)
+      await reopenTicket(
+        s,
+        t.id,
+        'a resident reported it again after it was marked resolved',
+      );
+    return {
+      inbound,
+      ticketId: t.id,
+      merged: r,
+      outcome: `joined existing ticket (${r.reporterCount} reporters)`,
+    };
   });
 
   /** Resolved ticket reported again / resident says not fixed: back to the vendor with a fresh (shorter) SLA. */
@@ -921,6 +976,8 @@ export function buildAgentGraph(deps: AgentDeps) {
         return 'resident_feedback';
       case 'auto_close':
         return 'close';
+      case 'join_ticket':
+        return 'join_ticket';
       default:
         return END;
     }
@@ -933,6 +990,7 @@ export function buildAgentGraph(deps: AgentDeps) {
     .addNode('clarify', clarify)
     .addNode('dedupe', dedupe)
     .addNode('merge_ticket', merge)
+    .addNode('join_ticket', joinTicket)
     .addNode('create_ticket', createTicket)
     .addNode('notify', notifyInbound)
     .addNode('route', route)
@@ -951,8 +1009,14 @@ export function buildAgentGraph(deps: AgentDeps) {
       'vendor_update',
       'resident_feedback',
       'close',
+      'join_ticket',
       END,
     ])
+    .addConditionalEdges(
+      'join_ticket',
+      (s: State) => (s.done ? END : 'notify'),
+      ['notify', END],
+    )
     .addConditionalEdges(
       'vendor_update',
       (s: State) =>

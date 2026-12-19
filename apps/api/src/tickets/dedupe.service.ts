@@ -9,6 +9,7 @@ import {
   type DedupeConfig,
   type DedupeDecision,
   type DedupeInput,
+  relatedCategories,
 } from './dedupe.js';
 
 // RESOLVED tickets are still candidates: "still no water" after a fix should
@@ -66,14 +67,15 @@ export class DedupeService {
          FROM "Ticket" t
          LEFT JOIN "Message" m ON m."ticketId" = t.id AND m."issueEmbedding" IS NOT NULL
         WHERE t.status = ANY($2::text[])
-          AND t.category = $3 AND t."locationKey" = $4
-          AND t."lastReportedAt" >= $5 AND NOT t."isHistorical"
+          AND t.category = ANY($3::text[]) AND t."locationKey" = $4
+          AND (t.status <> 'RESOLVED' OR t."lastReportedAt" >= $5)
+          AND NOT t."isHistorical"
         GROUP BY t.id
         ORDER BY similarity DESC
         LIMIT 10`,
       vec,
       DEDUPE_STATUSES,
-      input.category,
+      relatedCategories(input.category),
       input.locationKey,
       windowStart,
     );
@@ -117,7 +119,7 @@ export class DedupeService {
           AND t.status = ANY($2::text[])
           AND t.scope IN ('TOWER', 'COMMON')
           AND t."towerId" IS NOT DISTINCT FROM $3
-          AND t."lastReportedAt" >= $4
+          AND (t.status <> 'RESOLVED' OR t."lastReportedAt" >= $4)
           AND NOT t."safetyRisk"
         ORDER BY m.embedding <=> $1::vector
         LIMIT 3`,
