@@ -36,12 +36,13 @@ export function TowerNoticeBoard({ towerId, residentId }: { towerId: string; res
             const isNew = now - new Date(n.createdAt).getTime() < NEW_MS
             const pending = join.isPending && join.variables?.ticketId === n.id
             return (
-              <li key={n.id} className="flex items-start gap-3 py-2.5">
+              <li key={n.id} className={cx('flex items-start gap-3 py-2.5', n.priority === 'P1' && '-mx-2 rounded-lg bg-red-50 px-2 ring-1 ring-red-200')}>
                 <span className="mt-0.5 text-lg leading-none">{CATEGORY_ICON[n.category] ?? '📋'}</span>
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-1.5">
                     <span className="text-[11px] font-mono text-slate-400">#{n.number}</span>
                     {isNew && <span className="rounded bg-brand-100 px-1.5 py-0.5 text-[10px] font-bold text-brand-700">NEW</span>}
+                    {n.priority === 'P1' && <span className="rounded bg-red-600 px-1.5 py-0.5 text-[10px] font-bold text-white">🚨 CRITICAL</span>}
                     {n.safetyRisk && <SafetyBadge />}
                     <StatusPill status={n.status} />
                   </div>

@@ -78,6 +78,25 @@ export const TOWER_WIDE_CATEGORIES: ReadonlySet<Category> = new Set([
   'ELECTRICAL',
 ]);
 
+/**
+ * Priority rules (stored as P1..P4, shown as Critical..Low):
+ *  - Critical (P1): risk to someone's life or body. Person trapped in a lift,
+ *    gas leak, fire/smoke, sparking/live wire, structural collapse, abuse /
+ *    violence / threats / harassment, medical emergency. Manager alerted at
+ *    once, help desk number sent, tower alerted for building hazards.
+ *  - High (P2): an essential service is down for many people: no water, lift
+ *    not working, tower power cut, security gap.
+ *  - Medium (P3): one flat's daily life is affected: leak, blocked drain,
+ *    flat electrical fault, dampness.
+ *  - Low (P4): cosmetic or convenience: cleaning, pests, parking, garden.
+ */
+export const PRIORITY_LABEL: Record<Priority, string> = {
+  P1: 'Critical',
+  P2: 'High',
+  P3: 'Medium',
+  P4: 'Low',
+};
+
 export function priorityFor(urgency: Urgency, safetyRisk: boolean): Priority {
   if (safetyRisk || urgency === 'CRITICAL') return 'P1';
   if (urgency === 'HIGH') return 'P2';

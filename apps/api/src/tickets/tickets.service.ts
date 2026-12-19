@@ -242,13 +242,18 @@ export class TicketsService {
         OR: [
           { towerId, scope: { in: ['TOWER', 'FLOOR'] } },
           { scope: 'COMMON' },
+          // building hazards (gas, fire, live wire...) concern the whole tower
+          // even when reported from one flat
+          { towerId, safetyRisk: true },
         ],
+        // personal-safety reports (abuse, violence, medical) stay private
+        NOT: { safetyRisk: true, category: 'SECURITY' },
       },
       include: {
         vendor: { select: { name: true } },
         reporters: REPORTERS_PREVIEW,
       },
-      orderBy: { createdAt: 'desc' },
+      orderBy: [{ priority: 'asc' }, { createdAt: 'desc' }],
       take: 20,
     });
     const joinedIds = new Set(
@@ -271,6 +276,7 @@ export class TicketsService {
       commonArea: t.commonArea,
       status: t.status,
       safetyRisk: t.safetyRisk,
+      priority: t.priority,
       reporterCount: t.reporterCount,
       vendorName: t.vendor?.name ?? null,
       expectedBy: t.eta ?? t.slaDueAt,

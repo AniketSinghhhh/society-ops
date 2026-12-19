@@ -11,7 +11,7 @@ describe('SLA policy', () => {
 
   it('computes due time per priority', () => {
     expect(computeDue('P1', t0, SLA_POLICIES).toISOString()).toBe(
-      '2026-12-17T11:00:00.000Z',
+      '2026-12-17T10:30:00.000Z',
     );
     expect(computeDue('P2', t0, SLA_POLICIES).toISOString()).toBe(
       '2026-12-17T14:00:00.000Z',

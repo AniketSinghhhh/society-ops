@@ -18,9 +18,12 @@ import {
   type ResolvedLocation,
 } from '../tickets/dedupe.js';
 import { detectSafety, extractLocation } from '../intake/rule-parser.js';
+import { callButtons, helpdeskContacts } from '../common/contacts.js';
 import {
+  PRIORITY_LABEL,
   priorityFor,
   residentParticipant,
+  type Priority,
   type Category,
   type Participant,
 } from '../common/domain.js';
@@ -105,6 +108,18 @@ export type State = typeof AgentState.State;
 type Update = Partial<State>;
 
 // ── helpers ──────────────────────────────────────────────────────────────
+/** Safety ticket about a person at risk from a person / medical, not the building. */
+function isPersonalSafety(t: { safetyRisk: boolean; category: string }) {
+  return t.safetyRisk && t.category === 'SECURITY';
+}
+
+const HAZARD_ADVICE: Record<string, string> = {
+  GAS: 'Do not use switches, lighters or flames nearby; open windows and keep away.',
+  FIRE_SAFETY: 'Use the stairs, not the lift, and move away from smoke.',
+  LIFT: 'Please do not use that lift until it is cleared.',
+  ELECTRICAL: 'Keep away from the exposed wiring and do not touch it.',
+  CIVIL: 'Keep away from the damaged area.',
+};
 function parseFromTicket(
   t: {
     category: string;
@@ -308,14 +323,27 @@ export function buildAgentGraph(deps: AgentDeps) {
       : s.inbound!.text;
     const regex = detectSafety(text);
     // Recall over precision: either the LLM or the deterministic patterns can raise it.
+    // A report that someone is being hurt counts even if the parser filed it
+    // as "abusive" (it contains violent words): a missed emergency is worse.
     const ruleCounts =
-      regex && (p.kind === 'complaint' || s.parseSource?.startsWith('rules'));
+      regex &&
+      (p.kind === 'complaint' ||
+        s.parseSource?.startsWith('rules') ||
+        (regex.personal && p.kind === 'abusive'));
     const risk = p.safetyRisk || Boolean(ruleCounts);
     if (risk) {
       p.kind = 'complaint';
       p.urgency = 'CRITICAL';
       p.safetyRisk = true;
       if (regex && p.category === 'OTHER') p.category = regex.category;
+      if (regex?.personal && ruleCounts) {
+        p.category = 'SECURITY';
+        if (p.scope !== 'COMMON') p.scope = 'FLAT';
+        if (!p.issue || s.parsed!.kind !== 'complaint') {
+          p.issue = 'personal safety emergency';
+          p.summary = 'Personal safety emergency — help needed';
+        }
+      }
       p.safetyReason = p.safetyReason ?? regex?.reason ?? 'safety risk';
     }
     const by =
@@ -591,7 +619,7 @@ export function buildAgentGraph(deps: AgentDeps) {
       category: r.recategorised ? r.category : undefined,
     })) as { vendorName: string | null };
     if (r.vendorId) {
-      const card = `${t.safetyRisk ? '🚨 EMERGENCY ' : '🔧 New '}job #${t.number} [${t.priority}]: ${t.summary}.${t.flatId ? ` Flat ${t.flatId}.` : ''} Resolve by ${fmtIst(t.slaDueAt)}. Reply here with updates, e.g. "on the way", "parts aayenge kal", "done".`;
+      const card = `${t.safetyRisk ? '🚨 EMERGENCY ' : '🔧 New '}job #${t.number} [${PRIORITY_LABEL[t.priority as Priority] ?? t.priority}]: ${t.summary}.${t.flatId ? ` Flat ${t.flatId}.` : ''} Resolve by ${fmtIst(t.slaDueAt)}. Reply here with updates, e.g. "on the way", "parts aayenge kal", "done".`;
       await tools(s).send_message.invoke({
         to: [vendorParticipant(r.vendorId)],
         text: card,
@@ -624,10 +652,52 @@ export function buildAgentGraph(deps: AgentDeps) {
       level: 2,
       target: 'MANAGER',
       reason: `SAFETY — ${s.safety!.reason ?? 'safety risk'}; bypassed normal queue`,
-      alsoNotify: t.vendorId ? [vendorParticipant(t.vendorId)] : [],
+      alsoNotify: [
+        ...(t.vendorId ? [vendorParticipant(t.vendorId)] : []),
+        ...(isPersonalSafety(t) ? (['committee'] as const) : []),
+      ],
     });
     return {
       outcome: `${s.outcome}; safety escalation sent to manager${t.vendorId ? ' + vendor' : ''}`,
+    };
+  });
+
+  /**
+   * Building hazard (gas, fire, trapped in lift, live wire, collapse): alert
+   * every resident of the tower (all towers for a common area) so they stay
+   * clear and can help. Personal-safety reports are NOT broadcast: naming a
+   * flat where abuse is happening can put the person at more risk. Those go
+   * to the manager, committee and security only.
+   */
+  const broadcastAlert = node('broadcast_alert', async (s) => {
+    const t = await deps.db.ticket.findUniqueOrThrow({
+      where: { id: s.ticketId! },
+    });
+    if (isPersonalSafety(t))
+      return {
+        outcome: `${s.outcome}; personal safety: not broadcast (privacy)`,
+      };
+    const reporters = new Set(
+      (await deps.tickets.reporterParticipants(t.id)) as string[],
+    );
+    const residents = await deps.db.resident.findMany({
+      where: t.towerId ? { flat: { towerId: t.towerId } } : undefined,
+      select: { id: true },
+    });
+    const to = residents
+      .map((r) => residentParticipant(r.id))
+      .filter((p) => !reporters.has(p));
+    if (!to.length) return {};
+    const where = t.towerId ? `Tower ${t.towerId}` : 'Society';
+    const c = helpdeskContacts();
+    await tools(s).send_message.invoke({
+      to,
+      text: `🚨 Safety alert — ${where}: ${t.summary} (ticket #${t.number}). The team and manager are on it. ${HAZARD_ADVICE[t.category] ?? 'Please keep away from the area.'} Help desk: ${c.helpdesk.phone}. If anyone is in danger, call 112.`,
+      ticketId: t.id,
+      meta: { kind: 'tower_alert', call: callButtons() },
+    });
+    return {
+      outcome: `${s.outcome}; safety alert sent to ${to.length} resident(s) of ${where}`,
     };
   });
 
@@ -1005,14 +1075,20 @@ export function buildAgentGraph(deps: AgentDeps) {
         : `ℹ️ You've already reported this — ticket #${t.number} is ${t.status.toLowerCase().replace('_', ' ')}. ETA ${fmtIst(eta)}.`;
     } else {
       text = `✅ Ticket #${t.number} created: ${t.summary}. ${who}; expected by ${fmtIst(eta)}. We'll keep you posted here.`;
-      if (t.safetyRisk)
-        text = `🚨 Treated as an EMERGENCY. ${text} The facility manager has been alerted.`;
+    }
+    if (t.safetyRisk) {
+      const c = helpdeskContacts();
+      text = isPersonalSafety(t)
+        ? `🚨 CRITICAL — ticket #${t.number}. Security, the manager and the committee have been alerted right now. Call the help desk now: ${c.helpdesk.phone}. If anyone is hurt or in danger, call 112 immediately. Your report is kept private.`
+        : `🚨 CRITICAL — ${s.merged ? `already reported as ticket #${t.number} (${t.summary})` : `ticket #${t.number} created: ${t.summary}`}. ${who}; the facility manager has been alerted and your tower has been warned. Call the help desk now: ${c.helpdesk.phone}. If anyone is in danger, call 112.`;
     }
     await tools(s).send_message.invoke({
       to: [me],
       text,
       ticketId: t.id,
-      meta: { kind: s.merged ? 'merged' : 'created' },
+      meta: t.safetyRisk
+        ? { kind: 'emergency', call: callButtons() }
+        : { kind: s.merged ? 'merged' : 'created' },
     });
     return { outcome: s.outcome, done: true };
   });
@@ -1048,6 +1124,7 @@ export function buildAgentGraph(deps: AgentDeps) {
     .addNode('notify', notifyInbound)
     .addNode('route', route)
     .addNode('escalate_safety', escalateSafety)
+    .addNode('broadcast_alert', broadcastAlert)
     .addNode('schedule_sla', scheduleSla)
     .addNode('sla_breach', handleBreach)
     .addNode('vendor_update', vendorUpdate)
@@ -1116,7 +1193,8 @@ export function buildAgentGraph(deps: AgentDeps) {
       (s: State) => (s.safety?.risk ? 'escalate_safety' : 'schedule_sla'),
       ['escalate_safety', 'schedule_sla'],
     )
-    .addEdge('escalate_safety', 'schedule_sla')
+    .addEdge('escalate_safety', 'broadcast_alert')
+    .addEdge('broadcast_alert', 'schedule_sla')
     .addEdge('schedule_sla', 'notify')
     .addEdge('sla_breach', END)
     .addEdge('notify', END);

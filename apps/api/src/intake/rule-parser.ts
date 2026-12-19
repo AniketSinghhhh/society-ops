@@ -14,7 +14,36 @@ import type { IntakeParse } from '../llm/schemas.js';
 //  - as the full parser when the LLM and its fallback model are unavailable.
 
 // ── safety ──────────────────────────────────────────────────────────────
+/**
+ * Someone's life or body is at risk from another person, or needs medical help
+ * now: abuse, violence, threats, harassment, self-harm, collapse/unconscious.
+ * This is a report ABOUT abuse; a message that merely insults us is "abusive"
+ * (ABUSE_RE) and is never routed.
+ */
+export const PERSONAL_SAFETY_REASON =
+  'personal safety: abuse, violence or medical emergency';
+const PERSONAL_SAFETY_RE = new RegExp(
+  [
+    // English
+    String.raw`\b(beating|beats|beat up|hitting|slapping|attacking|attacked|assault\w*|molest\w*|rape\w*|harass(ed|ing|ment)?|stalk(ing|er)|kidnap\w*|abduct\w*)\b`,
+    String.raw`\b(domestic violence|child abuse|being abused|abusing (a |the |his |her |my )?(child|kid|girl|boy|woman|wife|maid|elderly|old)|physically abus\w*)\b`,
+    String.raw`\b(threaten\w* to (kill|hurt|beat)|with a (knife|gun|weapon)|knife|pistol|gun)\b`,
+    String.raw`\b(suicide|kill (him|her|my)self|self[- ]harm|jump(ing)? (off|from) the (roof|terrace|balcony))\b`,
+    String.raw`\b(unconscious|not breathing|heart attack|fainted|collapsed on|bleeding (a lot|heavily|badly)|fell (down )?(from|off)|seizure)\b`,
+    // Hinglish
+    String.raw`\b(maar raha|maar rahe|maar rahi|maarpeet|maar[- ]peet|peet raha|peet rahe|pit raha|pitai|chhed(chhad|khani)|chhed raha|dhamki|jaan se maar|behosh|saans nahi|khudkushi|aatmahatya)\b`,
+    // Devanagari
+    String.raw`मार रहा|मार रहे|मारपीट|पीट रहा|छेड़|धमकी|जान से मार|बेहोश|आत्महत्या|खुदकुशी`,
+  ].join('|'),
+  'i',
+);
+
 const SAFETY_PATTERNS: { re: RegExp; reason: string; category: Category }[] = [
+  {
+    re: PERSONAL_SAFETY_RE,
+    reason: PERSONAL_SAFETY_REASON,
+    category: 'SECURITY',
+  },
   {
     re: /\bgas\b.{0,30}\b(smell|leak|leaking|badboo|badbu|smelling|aa rahi|aa raha)\b|\b(smell|leak)\w*\b.{0,15}\bgas\b|गैस.{0,20}(बदबू|लीक|गंध)/i,
     reason: 'gas smell / leak',
@@ -42,6 +71,8 @@ const SAFETY_NEGATIONS =
 export interface SafetyHit {
   reason: string;
   category: Category;
+  /** true = risk to a person from a person / medical (not a building hazard). */
+  personal: boolean;
 }
 
 const LIFT_WORD = /\b(lift|lifts|elevator)\b|लिफ्ट/;
@@ -63,9 +94,18 @@ export function detectSafety(text: string): SafetyHit | null {
   const t = normalizeText(text);
   if (SAFETY_NEGATIONS.test(t)) return null;
   if (isLiftEntrapment(t))
-    return { reason: 'person trapped in lift', category: 'LIFT' };
+    return {
+      reason: 'person trapped in lift',
+      category: 'LIFT',
+      personal: false,
+    };
   for (const p of SAFETY_PATTERNS)
-    if (p.re.test(t)) return { reason: p.reason, category: p.category };
+    if (p.re.test(t))
+      return {
+        reason: p.reason,
+        category: p.category,
+        personal: p.reason === PERSONAL_SAFETY_REASON,
+      };
   return null;
 }
 
@@ -361,8 +401,8 @@ export function ruleParse(text: string): IntakeParse {
         ? 0.7
         : 0.55;
   if (words <= 2 && !safety) confidence = Math.min(confidence, 0.45); // "lift?" / "not working"
-  const issue = safety
-    ? canonicalIssue(category, t)
+  const issue = safety?.personal
+    ? 'personal safety emergency'
     : canonicalIssue(category, t);
 
   return {
@@ -377,7 +417,11 @@ export function ruleParse(text: string): IntakeParse {
     floor: loc.floor,
     flatNumber: loc.flatNumber,
     commonArea: loc.commonArea,
-    scope: defaultScope(category, loc, t),
+    scope: safety?.personal
+      ? loc.commonArea
+        ? 'COMMON'
+        : 'FLAT'
+      : defaultScope(category, loc, t),
     assetHint: assetHintFrom(t),
     urgency: safety ? 'CRITICAL' : URGENCY_BY_CATEGORY[category],
     safetyRisk: Boolean(safety),

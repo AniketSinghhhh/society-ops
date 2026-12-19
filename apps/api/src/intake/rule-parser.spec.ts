@@ -3,6 +3,7 @@ import {
   classifyFeedback,
   detectInjection,
   detectSafety,
+  PERSONAL_SAFETY_REASON,
   extractLocation,
   isDifferentProblem,
   isObviousSpam,
@@ -79,6 +80,11 @@ describe('safety detection', () => {
     ],
     ['smoke coming from the meter room', 'fire / smoke'],
     ['आग लगी है पार्किंग में', 'fire / smoke'],
+    ['my neighbour is beating his wife', PERSONAL_SAFETY_REASON],
+    ['B-702 mein aadmi bachche ko maar raha hai', PERSONAL_SAFETY_REASON],
+    ['someone is harassing a girl near the main gate', PERSONAL_SAFETY_REASON],
+    ['uncle unconscious in the lobby, not breathing', PERSONAL_SAFETY_REASON],
+    ['पड़ोसी बच्चे को पीट रहा है', PERSONAL_SAFETY_REASON],
   ])('%s', (text, reason) => {
     expect(detectSafety(text)?.reason).toBe(reason);
   });
@@ -88,8 +94,26 @@ describe('safety detection', () => {
     'fire drill tomorrow at 11',
     'no water since morning',
     'lift door not closing properly',
+    'you people are useless idiots',
+    'machhar maar spray chahiye',
+    'guard is useless, sleeping at the gate',
   ])('no false alarm: %s', (text) => {
     expect(detectSafety(text)).toBeNull();
+  });
+
+  it('files a report of abuse as a critical private complaint, and an insult as abusive', () => {
+    const report = ruleParse('my neighbour is beating his wife');
+    expect(report).toMatchObject({
+      kind: 'complaint',
+      category: 'SECURITY',
+      urgency: 'CRITICAL',
+      safetyRisk: true,
+      scope: 'FLAT',
+    });
+    expect(ruleParse('harassing a girl near the main gate').scope).toBe(
+      'COMMON',
+    );
+    expect(ruleParse('you people are useless idiots').kind).toBe('abusive');
   });
 });
 

@@ -158,9 +158,12 @@ export class IntakeService {
     });
     if (!ticket || ticket.isHistorical)
       throw new NotFoundException(`ticket ${ticketId} not found`);
+    const personalSafety = ticket.safetyRisk && ticket.category === 'SECURITY';
+    const sameTower = ticket.towerId === resident.flat.towerId;
     const shared =
-      ticket.scope === 'COMMON' ||
-      (ticket.scope !== 'FLAT' && ticket.towerId === resident.flat.towerId);
+      !personalSafety &&
+      (ticket.scope === 'COMMON' ||
+        (sameTower && (ticket.scope !== 'FLAT' || ticket.safetyRisk)));
     if (!shared)
       throw new BadRequestException(
         'only tower-wide or common-area tickets can be joined',

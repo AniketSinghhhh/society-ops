@@ -54,8 +54,17 @@ export function Chat({ title, subtitle, messages, mine = 'IN', onSend, sending, 
           const isMine = m.direction === mine
           return (
             <div key={m.id} className={cx('flex', isMine ? 'justify-end' : 'justify-start')}>
-              <div className={cx('max-w-[85%] rounded-lg px-2.5 py-1.5 text-[13px] leading-snug shadow-sm', isMine ? 'rounded-tr-none bg-chat-out' : 'rounded-tl-none bg-white', m.meta?.kind === 'escalation' && 'ring-1 ring-orange-300')}>
+              <div className={cx('max-w-[85%] rounded-lg px-2.5 py-1.5 text-[13px] leading-snug shadow-sm', isMine ? 'rounded-tr-none bg-chat-out' : 'rounded-tl-none bg-white', m.meta?.kind === 'escalation' && 'ring-1 ring-orange-300', (m.meta?.kind === 'emergency' || m.meta?.kind === 'tower_alert') && 'bg-red-50 ring-2 ring-red-300')}>
                 <div className="whitespace-pre-wrap break-words">{m.text}</div>
+                {m.meta?.call && m.meta.call.length > 0 && (
+                  <div className="mt-1.5 flex flex-wrap gap-1.5">
+                    {m.meta.call.map((c) => (
+                      <a key={c.tel} href={c.tel} className="rounded-full bg-red-600 px-3 py-1 text-xs font-semibold text-white hover:bg-red-700">
+                        {c.label}
+                      </a>
+                    ))}
+                  </div>
+                )}
                 <div className="mt-0.5 text-right text-[10px] text-slate-400">{fmtClock(m.createdAt)}{isMine && ' ✓✓'}</div>
               </div>
             </div>

@@ -6,7 +6,12 @@ import { QUEUES } from '../queues/queue-names.js';
 import { AgentDispatcher } from '../agent/agent-dispatcher.js';
 import { MessagingService } from '../messaging/messaging.service.js';
 import { TicketsService } from '../tickets/tickets.service.js';
-import { vendorParticipant, type Participant } from '../common/domain.js';
+import {
+  PRIORITY_LABEL,
+  vendorParticipant,
+  type Participant,
+  type Priority,
+} from '../common/domain.js';
 import { fmtIst } from '../common/time.js';
 import {
   autoCloseJobId,
@@ -175,7 +180,7 @@ export class SlaService implements OnModuleInit {
       reason: args.reason,
     });
 
-    const head = `#${t.number} ${t.summary} [${t.priority}${t.safetyRisk ? ', SAFETY' : ''}] — ${t.reporterCount} reporter(s)`;
+    const head = `#${t.number} ${t.summary} [${PRIORITY_LABEL[t.priority as Priority] ?? t.priority}${t.safetyRisk ? ', SAFETY' : ''}] — ${t.reporterCount} reporter(s)`;
     const vendorLine = t.vendor
       ? `Vendor: ${t.vendor.name} (${t.vendor.phone}).`
       : 'No vendor assigned.';

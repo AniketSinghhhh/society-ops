@@ -109,6 +109,20 @@ function intake(text: string): IntakeParse {
       safetyReason: 'person trapped in lift',
       assetHint: 'lift 2',
     };
+  if (msg.includes('gas'))
+    return {
+      ...base,
+      category: 'GAS',
+      issue: 'gas leak',
+      summary: 'Gas smell near staircase',
+      scope: 'TOWER',
+      urgency: 'CRITICAL',
+      safetyRisk: true,
+      safetyReason: 'gas smell',
+    };
+  if (msg.includes('maar raha'))
+    // simulates the model mistaking a violence report for an insult
+    return { ...base, kind: 'abusive', confidence: 0.8 };
   if (msg.includes('lift'))
     return {
       ...base,

@@ -305,6 +305,58 @@ describe('ticket lifecycle (mocked LLM)', () => {
     ).toBe(true);
   });
 
+  it('alerts the whole tower about a building hazard, with call buttons', async () => {
+    const r = await say('R-C-702', 'gas ki smell aa rahi hai staircase mein');
+    const t = await ticket(r.ticketId!);
+    expect(t).toMatchObject({
+      priority: 'P1',
+      safetyRisk: true,
+      category: 'GAS',
+    });
+    const mine = (await inbox('resident:R-C-702')).at(-1)!;
+    expect(mine.text).toMatch(/CRITICAL.*help desk.*112/s);
+    expect(mine.meta).toMatchObject({ kind: 'emergency' });
+    expect(
+      (mine.meta as { call: { tel: string }[] }).call.map((c) => c.tel),
+    ).toContain('tel:112');
+    // every other Tower C resident gets the alert; Tower D does not
+    for (const other of ['R-C-101', 'R-C-1203'])
+      expect((await inbox(`resident:${other}`)).at(-1)).toMatchObject({
+        ticketId: t.id,
+        meta: { kind: 'tower_alert' },
+      });
+    expect(
+      (await inbox('resident:R-D-702')).some((m) => m.ticketId === t.id),
+    ).toBe(false);
+    // and it is pinned on the tower notice board, even though reported from a flat
+    const board = await svc.tickets.towerBoard('C', 'R-C-101');
+    expect(board[0]).toMatchObject({ id: t.id, priority: 'P1' });
+  });
+
+  it('treats a report of violence as critical and private, even if the parser called it abusive', async () => {
+    const r = await say('R-A-304', 'B-702 mein aadmi bachche ko maar raha hai');
+    const t = await ticket(r.ticketId!);
+    expect(t).toMatchObject({
+      priority: 'P1',
+      safetyRisk: true,
+      category: 'SECURITY',
+      escalationLevel: 2,
+    });
+    expect((await inbox('resident:R-A-304')).at(-1)!.text).toMatch(
+      /CRITICAL.*committee.*112.*private/s,
+    );
+    expect((await inbox('committee')).some((m) => m.ticketId === t.id)).toBe(
+      true,
+    );
+    // no tower broadcast, not on any notice board
+    expect(
+      (await inbox('resident:R-A-101')).some((m) => m.ticketId === t.id),
+    ).toBe(false);
+    expect((await svc.tickets.towerBoard('A')).some((n) => n.id === t.id)).toBe(
+      false,
+    );
+  });
+
   it('walks the escalation chain on SLA breach and ignores stale timers', async () => {
     const r1 = await svc.agent.run({
       type: 'sla_breach',

@@ -3,6 +3,7 @@ import { ResidentView } from './views/ResidentView'
 import { ManagerView } from './views/ManagerView'
 import { VendorView } from './views/VendorView'
 import { cx } from './lib/cx'
+import { telHref, useContacts } from './lib/api'
 
 const ROLES = [
   { to: '/resident', label: 'Resident', icon: '🏠' },
@@ -29,6 +30,7 @@ export default function App() {
               </NavLink>
             ))}
           </nav>
+          <HelpdeskButton />
         </div>
       </header>
       <main className="mx-auto w-full max-w-[1500px] flex-1 min-h-0 px-4 py-4">
@@ -39,6 +41,21 @@ export default function App() {
           <Route path="/vendor" element={<VendorView />} />
         </Routes>
       </main>
+    </div>
+  )
+}
+
+function HelpdeskButton() {
+  const { data: c } = useContacts()
+  if (!c) return null
+  return (
+    <div className="flex shrink-0 items-center gap-1.5">
+      <a href={telHref(c.helpdesk.phone)} title={c.helpdesk.label} className="rounded-lg border border-brand-600 px-2.5 py-1.5 text-xs font-semibold text-brand-700 hover:bg-brand-50">
+        📞 Help desk {c.helpdesk.phone}
+      </a>
+      <a href={telHref(c.emergency.phone)} title={c.emergency.label} className="rounded-lg bg-red-600 px-2.5 py-1.5 text-xs font-bold text-white hover:bg-red-700">
+        🚑 {c.emergency.phone}
+      </a>
     </div>
   )
 }

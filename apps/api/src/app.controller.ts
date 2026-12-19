@@ -1,4 +1,5 @@
 import { Controller, Get } from '@nestjs/common';
+import { helpdeskContacts } from './common/contacts.js';
 import { LlmService } from './llm/llm.service.js';
 import { EmbeddingService } from './llm/embedding.service.js';
 import { QueueService } from './queues/queue.service.js';
@@ -10,6 +11,12 @@ export class AppController {
     private readonly embeddings: EmbeddingService,
     private readonly queues: QueueService,
   ) {}
+
+  /** Help desk and emergency numbers shown to residents (tap to call). */
+  @Get('contacts')
+  contacts() {
+    return helpdeskContacts();
+  }
 
   @Get('health')
   async health() {

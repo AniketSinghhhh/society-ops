@@ -20,10 +20,16 @@ blockages, seepage); ELECTRICAL (power cut, lights, switches, MCB, DG backup); G
 FIRE_SAFETY (fire, smoke, alarms, extinguishers); SECURITY (guards, gates, boom barrier, strangers, CCTV);
 HOUSEKEEPING (garbage, cleaning); PEST_CONTROL; CIVIL (cracks, tiles, dampness, paint); PARKING; OTHER.
 
-Urgency: CRITICAL = danger to people; HIGH = essential service down (no water, lift down, power cut);
-MEDIUM = one flat's daily life affected (leak, blocked drain); LOW = cosmetic / convenience.
-safetyRisk=true ONLY for immediate danger: person trapped in a lift, gas smell/leak, sparking or exposed live wire,
-fire/smoke, structural collapse. A lift that is merely not working is NOT a safety risk.
+Urgency: CRITICAL = danger to someone's life or body; HIGH = essential service down for many (no water, lift down,
+power cut); MEDIUM = one flat's daily life affected (leak, blocked drain); LOW = cosmetic / convenience.
+safetyRisk=true ONLY for immediate danger to people:
+- building hazards: person trapped in a lift, gas smell/leak, sparking or exposed live wire, fire/smoke, structural collapse;
+- personal safety: someone being beaten, abused, harassed, molested, threatened or attacked (adult, child, elderly
+  person or domestic staff), a weapon, self-harm, or a medical emergency (unconscious, not breathing, heavy bleeding,
+  fall from height). Use kind="complaint", category=SECURITY, urgency=CRITICAL, scope=FLAT (or COMMON with the area).
+A lift that is merely not working is NOT a safety risk.
+kind="abusive" is ONLY for a message that insults or swears at us or the staff. A report that SOMEONE ELSE is being
+abused is a personal-safety complaint, never "abusive".
 
 Hinglish hints: paani/pani=water, nahi aa raha=not coming, bijli/light gayi=power cut, lift band/kharab=lift not working,
 phas gaya/atak gaya=stuck/trapped, gas ki smell/badboo=gas smell, aag=fire, dhuan=smoke, chingari=spark,

@@ -26,10 +26,12 @@ export interface TicketDetail extends Ticket {
 }
 export interface TowerNotice {
   id: string; number: number; summary: string; category: string; scope: string; floor: number | null; commonArea: string | null
-  status: string; safetyRisk: boolean; reporterCount: number; vendorName: string | null; expectedBy: string
+  status: string; safetyRisk: boolean; priority: string; reporterCount: number; vendorName: string | null; expectedBy: string
   createdAt: string; lastReportedAt: string; joined: boolean; reporters: ReporterPreview[]
 }
-export interface ChatMessage { id: string; participant: string; direction: 'IN' | 'OUT'; text: string; ticketId: string | null; meta: { kind?: string; quickReplies?: string[] } | null; createdAt: string }
+export interface CallButton { label: string; tel: string }
+export interface ChatMessage { id: string; participant: string; direction: 'IN' | 'OUT'; text: string; ticketId: string | null; meta: { kind?: string; quickReplies?: string[]; call?: CallButton[] } | null; createdAt: string }
+export interface Contacts { helpdesk: { label: string; phone: string }; emergency: { label: string; phone: string } }
 export interface AuditLog { id: string; kind: 'NODE' | 'TOOL' | 'LLM' | 'DECISION'; name: string; input: unknown; output: unknown; error: string | null; durationMs: number | null; createdAt: string; ticketId: string | null }
 export interface AgentRun { id: string; trigger: string; ticketId: string | null; messageId: string | null; status: string; outcome: string | null; startedAt: string; finishedAt: string | null; logs: AuditLog[] }
 export interface Timer { jobId: string; ticketId: string; kind: string; level?: number; firesAt: string }
@@ -64,6 +66,8 @@ export const useInbox = (participant: string | null) =>
   useQuery({ queryKey: ['inbox', participant], queryFn: () => get<ChatMessage[]>('/inbox', { participant }), enabled: Boolean(participant), refetchInterval: LIVE })
 export const useTowerNotices = (towerId: string, residentId: string) =>
   useQuery({ queryKey: ['notices', towerId, residentId], queryFn: () => get<TowerNotice[]>(`/towers/${towerId}/notices`, { residentId }), refetchInterval: LIVE })
+export const useContacts = () => useQuery({ queryKey: ['contacts'], queryFn: () => get<Contacts>('/system/contacts'), staleTime: 5 * 60_000 })
+export const telHref = (phone: string) => `tel:${phone.replace(/[^\d+]/g, '')}`
 export const useRuns = (ticketId?: string | null, limit = 40) =>
   useQuery({ queryKey: ['runs', ticketId, limit], queryFn: () => get<AgentRun[]>('/agent/runs', { ticketId: ticketId ?? undefined, limit }), refetchInterval: LIVE })
 export const useTimers = (ticketId?: string | null) =>

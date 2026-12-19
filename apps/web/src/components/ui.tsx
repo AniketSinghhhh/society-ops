@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react'
 import { fmtDuration, titleCase } from '../lib/format'
 import { cx } from '../lib/cx'
+import { PRIORITY_LABEL } from '../lib/priority'
 import { useNow } from '../lib/useNow'
 
 // cx re-exported for convenience
@@ -27,8 +28,9 @@ const PRIORITY_STYLE: Record<string, string> = {
 }
 
 export function PriorityBadge({ priority }: { priority: string }) {
-  return <span className={cx('rounded px-1.5 py-0.5 text-[10px] font-bold tracking-wide', PRIORITY_STYLE[priority])}>{priority}</span>
+  return <span className={cx('rounded px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide', PRIORITY_STYLE[priority])}>{PRIORITY_LABEL[priority] ?? priority}</span>
 }
+
 
 export function SafetyBadge() {
   return <span className="animate-pulse rounded bg-red-100 px-1.5 py-0.5 text-[10px] font-bold text-red-700 ring-1 ring-red-300">SAFETY</span>

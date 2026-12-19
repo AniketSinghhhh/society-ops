@@ -2,7 +2,8 @@ import { useMemo, useState } from 'react'
 import { Chat } from '../components/Chat'
 import { TicketCard } from '../components/TicketCard'
 import { TicketDrawer } from '../components/TicketDrawer'
-import { Button, Card, Empty, Tabs } from '../components/ui'
+import { Button, Card, Empty, PriorityBadge, Tabs } from '../components/ui'
+import { PRIORITY_RULES } from '../lib/priority'
 import { cx } from '../lib/cx'
 import {
   useBurst, useFastForward, useInbox, useInsights, useReset, useRunInsights, useTickets, useTimers,
@@ -71,6 +72,17 @@ function Board({ tickets, onOpen }: { tickets: Ticket[]; onOpen: (id: string) =>
         <Kpi label="Resident reports" value={stats.reports} />
         <Kpi label="Duplicates merged" value={stats.merged} tone="good" />
       </div>
+      <details className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm">
+        <summary className="cursor-pointer font-semibold text-slate-700">Priority rules</summary>
+        <ul className="mt-2 space-y-1.5">
+          {PRIORITY_RULES.map((r) => (
+            <li key={r.p} className="flex items-start gap-2">
+              <span className="w-16 shrink-0"><PriorityBadge priority={r.p} /></span>
+              <span className="text-slate-700">{r.rule} <span className="text-slate-400">— {r.sla}</span></span>
+            </li>
+          ))}
+        </ul>
+      </details>
       <div className="grid gap-3 lg:grid-cols-5">
         {COLUMNS.map((c) => {
           const items = tickets.filter((t) => c.statuses.includes(t.status)).sort((a, b) => Number(b.safetyRisk) - Number(a.safetyRisk) || a.priority.localeCompare(b.priority) || a.slaDueAt.localeCompare(b.slaDueAt))

@@ -179,10 +179,11 @@ export interface SlaPolicyDef {
 
 export const SLA_POLICIES: SlaPolicyDef[] = [
   {
+    // Critical: the manager is alerted at creation; this is the backstop.
     priority: 'P1',
-    resolveMinutes: 60,
-    escalateManagerAfterMin: 15,
-    escalateCommitteeAfterMin: 30,
+    resolveMinutes: 30,
+    escalateManagerAfterMin: 10,
+    escalateCommitteeAfterMin: 15,
   },
   {
     priority: 'P2',
