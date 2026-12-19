@@ -81,7 +81,7 @@ No other AI assistants and no project-level MCP servers were used. Details are i
 - The prompts the app sends to the LLM (`apps/api/src/intake/prompts.ts`, insight summary) and the
   keyword-rule fallback.
 - The tests: 90 unit tests and the lifecycle e2e test with a fake LLM.
-- The 100-message evaluation dataset and harness.
+- The 110-message evaluation dataset and harness (10 critical scenarios added later).
 - The docs:
   - README, VIDEO_NOTES;
   - CLAUDE.md, AGENTS.md, GEMINI.md, the Cursor rule;

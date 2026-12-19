@@ -1,5 +1,5 @@
 /* SocietyOps offline eval: categorisation accuracy, dedupe precision/recall,
- * safety-detection recall, over 100 labelled synthetic messages.
+ * safety-detection recall, over 110 labelled synthetic messages.
  *
  *   pnpm eval               # LLM (with fallback chain) + rule-based parser
  *   pnpm eval --rules-only  # no API calls
@@ -38,8 +38,8 @@ const env = validateEnv({ ...process.env, WORKERS_ENABLED: 'false' });
 const delayMs = Number(process.env.EVAL_DELAY_MS ?? 2500);
 const CLARIFY = env.CLARIFY_CONFIDENCE;
 
-if (DATASET.length !== 100)
-  throw new Error(`dataset has ${DATASET.length} rows, expected 100`);
+if (DATASET.length !== 110)
+  throw new Error(`dataset has ${DATASET.length} rows, expected 110`);
 
 // ── parsing ─────────────────────────────────────────────────────────────
 type Pred = {
@@ -181,6 +181,7 @@ interface SimTicket {
   assetId: string | null;
   towerId: string | null;
   scope: string;
+  safety: boolean;
   issueVecs: number[][];
   rawVecs: number[][];
 }
@@ -220,7 +221,8 @@ function simulateDedupe(
         .filter(
           (t) =>
             (t.scope === 'TOWER' || t.scope === 'COMMON') &&
-            t.towerId === tower,
+            t.towerId === tower &&
+            !t.safety,
         )
         .map((t) => ({
           t,
@@ -248,6 +250,7 @@ function simulateDedupe(
         assetId: t.assetId,
         status: 'ASSIGNED',
         lastReportedAt: now,
+        safetyRisk: t.safety,
         similarity: Math.max(...t.issueVecs.map((v) => cosine(v, iv))),
       }));
     const d = decideDuplicate(
@@ -256,6 +259,7 @@ function simulateDedupe(
         locationKey: loc.locationKey,
         assetId: loc.assetId,
         now,
+        safetyRisk: p.safety,
       },
       candidates,
       { threshold, windowHours: 24 },
@@ -273,6 +277,7 @@ function simulateDedupe(
         assetId: loc.assetId,
         towerId: loc.towerId,
         scope: loc.scope,
+        safety: p.safety,
         issueVecs: [iv],
         rawVecs: [vecs.raw.get(m.id)!],
       };

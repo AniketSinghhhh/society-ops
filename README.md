@@ -216,7 +216,7 @@ Postgres. The API listens on **4000** and the web app on **5180** (strict). Vite
 ```bash
 pnpm test        # unit tests (dedupe, routing rules, SLA scheduler, escalation chain, fallback categoriser, ETA parsing…)
 pnpm test:e2e    # full lifecycle integration test against a separate societyops_test DB, mocked LlmService
-pnpm eval        # 100 labelled messages → apps/api/eval/report.md  (add -- --rules-only to skip Groq)
+pnpm eval        # 110 labelled messages → apps/api/eval/report.md  (add -- --rules-only to skip Groq)
 pnpm lint
 pnpm build
 ```
@@ -363,18 +363,21 @@ sync problems with no benefit at society scale.
 
 ## Evaluation
 
-`pnpm eval` runs 100 labelled synthetic messages (English, Hinglish and Devanagari: complaints,
-duplicates across towers, safety cases, spam, abuse and injection) through the real parser
+`pnpm eval` runs 110 labelled synthetic messages (English, Hinglish and Devanagari: complaints,
+duplicates across towers, 20 critical safety cases (children trapped in lifts, gas leaks, fire and
+smoke, sparking, a collapsed railing), spam, abuse and injection) through the real parser
 and dedupe pipeline. It writes [apps/api/eval/report.md](apps/api/eval/report.md).
 
 Latest run:
 
 | Parser | Category acc. | Message-type acc. | Non-actionable wrongly routed | Vague → clarified | Safety recall | Safety false alarms | Dedupe P / R / F1 |
 |---|---|---|---|---|---|---|---|
-| LLM pipeline (production chain) | 100% | 100% | 0/13 | 3/3 | 100% | 0 | 94.0% / 86.7% / 90.2% |
-| Rule-based fallback only | 94.0% | 99.0% | 0/13 | 3/3 | 100% | 0 | 91.8% / 86.7% / 89.1% |
+| LLM pipeline (production chain) | 98.9% | 100% | 0/13 | 3/3 | 100% (20/20) | 0 | 94.0% / 86.8% / 90.3% |
+| Rule-based fallback only | 94.7% | 99.1% | 0/13 | 3/3 | 100% (20/20) | 0 | 91.9% / 86.8% / 89.3% |
 
-On Groq's free tier, the "LLM pipeline" run was itself a mix: 73 messages were parsed by the primary model, 20 by the fallback model, 3 fell through to rules after rate limits, and 4 were caught by the spam rules. That is the degradation path working as designed.
+On Groq's free tier, the "LLM pipeline" run was itself a mix: 86 messages were parsed by the primary model, 20 by the fallback model after rate limits, and 4 were caught by the spam rules. That is the degradation path working as designed. The one category miss is "smoke coming out of the electrical panel" (labelled fire, parsed as electrical); it was still flagged as a Critical safety case.
+
+Adding the critical cases exposed a real bug: "kid stuck in lift 1" was merged into an open "lift 1 is making noise" ticket, so the emergency would have lost its Critical handling. An emergency report now only merges into another emergency ticket.
 
 **Caveat:** I wrote both the dataset and the rules, so the rule-based numbers are optimistic.
 Treat this as a regression harness, not a benchmark. Real resident messages would be the next step.

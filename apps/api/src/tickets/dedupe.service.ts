@@ -56,10 +56,11 @@ export class DedupeService {
         assetId: string | null;
         status: string;
         lastReportedAt: Date;
+        safetyRisk: boolean;
         similarity: number | null;
       }[]
     >(
-      `SELECT t.id, t.category, t."locationKey", t."assetId", t.status, t."lastReportedAt",
+      `SELECT t.id, t.category, t."locationKey", t."assetId", t.status, t."lastReportedAt", t."safetyRisk",
               GREATEST(
                 COALESCE(MAX(1 - (m."issueEmbedding" <=> $1::vector)), 0),
                 COALESCE(1 - (t.embedding <=> $1::vector), 0)
@@ -86,6 +87,7 @@ export class DedupeService {
       assetId: r.assetId,
       status: r.status,
       lastReportedAt: r.lastReportedAt,
+      safetyRisk: r.safetyRisk,
       similarity: Number(r.similarity ?? 0),
     }));
     return {

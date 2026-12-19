@@ -120,6 +120,7 @@ export interface DedupeCandidate {
   assetId: string | null;
   status: string;
   lastReportedAt: Date;
+  safetyRisk?: boolean;
   /** Max cosine similarity between the new issue embedding and the ticket's reports. */
   similarity: number;
 }
@@ -129,6 +130,8 @@ export interface DedupeInput {
   locationKey: string;
   assetId: string | null;
   now: Date;
+  /** An emergency never merges into a non-emergency ticket. */
+  safetyRisk?: boolean;
 }
 
 export interface DedupeConfig {
@@ -162,6 +165,8 @@ export function relatedCategories(category: string): string[] {
  *  - the ticket is still open (any age), or was RESOLVED within the time
  *    window (so "still no water" after a fix reopens it),
  *  - the specific assets don't conflict (Lift B1 vs Lift B2),
+ *  - an emergency report only merges into an emergency ticket ("child stuck
+ *    in lift 1" must not disappear into an open "lift 1 is noisy" ticket),
  *  - cosine similarity of the issue phrases >= threshold.
  */
 export function decideDuplicate(
@@ -176,7 +181,8 @@ export function decideDuplicate(
       categories.includes(c.category) &&
       c.locationKey === input.locationKey &&
       (c.status !== 'RESOLVED' || c.lastReportedAt.getTime() >= windowStart) &&
-      !(c.assetId && input.assetId && c.assetId !== input.assetId),
+      !(c.assetId && input.assetId && c.assetId !== input.assetId) &&
+      !(input.safetyRisk && !c.safetyRisk),
   );
   if (eligible.length === 0)
     return {

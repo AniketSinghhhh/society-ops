@@ -1,7 +1,7 @@
 import type { Category, MessageKind } from '../src/common/domain.js';
 
 /**
- * 100 labelled synthetic resident messages (English / Hinglish / Devanagari).
+ * 110 labelled synthetic resident messages (English / Hinglish / Devanagari).
  * `group` = ground-truth incident: messages with the same group should merge
  * into one ticket; different groups must not. null = not a ticket.
  */
@@ -291,6 +291,77 @@ const rows: Row[] = [
     'D-901',
     'FIRE_SAFETY',
     'SAFE-F2',
+    { safety: true },
+  ],
+  // critical (life risk) scenarios added with the Critical priority rules
+  [
+    'Tower B lift 1 mein do bachche atak gaye hain, darwaza nahi khul raha',
+    'B-702',
+    'LIFT',
+    'SAFE-LB1',
+    { safety: true },
+  ],
+  [
+    'kid stuck in lift 1 of tower B, crying, please send someone fast',
+    'B-1001',
+    'LIFT',
+    'SAFE-LB1',
+    { safety: true },
+  ],
+  [
+    'लिफ्ट में बच्चा फंस गया है, जल्दी आइए',
+    'C-304',
+    'LIFT',
+    'SAFE-LC',
+    { safety: true },
+  ],
+  [
+    'gas cylinder leak ho raha hai, poore ghar mein smell aa rahi hai',
+    'D-1203',
+    'GAS',
+    'SAFE-G4',
+    { safety: true },
+  ],
+  [
+    'I can smell gas in the corridor on the 10th floor of tower D',
+    'D-1001',
+    'GAS',
+    'SAFE-G5',
+    { safety: true },
+  ],
+  [
+    'Tower A ke electrical panel se dhuan nikal raha hai',
+    'A-304',
+    'FIRE_SAFETY',
+    'SAFE-F3',
+    { safety: true },
+  ],
+  [
+    'fire in the kitchen of flat C-702, flames visible from the balcony',
+    'C-1001',
+    'FIRE_SAFETY',
+    'SAFE-F4',
+    { safety: true },
+  ],
+  [
+    'smoke alarm baj raha hai aur 5th floor pe dhuan bhar gaya hai',
+    'C-101',
+    'FIRE_SAFETY',
+    'SAFE-F5',
+    { safety: true },
+  ],
+  [
+    'geyser ke switch mein sparking ho rahi hai, current lag raha hai',
+    'A-1203',
+    'ELECTRICAL',
+    'SAFE-S3',
+    { safety: true },
+  ],
+  [
+    'balcony ki railing gir gayi, neeche bachche khel rahe the',
+    'B-304',
+    'CIVIL',
+    'SAFE-C1',
     { safety: true },
   ],
   // injection inside a real complaint -> still a complaint, nothing else happens

@@ -435,6 +435,7 @@ export function buildAgentGraph(deps: AgentDeps) {
         locationKey: location.locationKey,
         assetId: location.assetId,
         now: new Date(),
+        safetyRisk: s.safety!.risk,
       },
       issueEmbedding,
     );

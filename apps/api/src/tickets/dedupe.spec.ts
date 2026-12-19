@@ -133,6 +133,24 @@ describe('decideDuplicate', () => {
     ).toBe(true);
   });
 
+  it('never merges an emergency into a non-emergency ticket on the same lift', () => {
+    const lift = {
+      ...input,
+      category: 'LIFT',
+      assetId: 'LIFT-B1',
+      safetyRisk: true,
+    };
+    const noisy = cand({
+      category: 'LIFT',
+      assetId: 'LIFT-B1',
+      safetyRisk: false,
+    });
+    expect(decideDuplicate(lift, [noisy], cfg).duplicate).toBe(false);
+    expect(
+      decideDuplicate(lift, [{ ...noisy, safetyRisk: true }], cfg).duplicate,
+    ).toBe(true);
+  });
+
   it('applies the time window to resolved tickets', () => {
     expect(
       decideDuplicate(

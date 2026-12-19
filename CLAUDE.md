@@ -20,7 +20,7 @@ pnpm workspace, two apps:
   - `llm`: LlmService, embeddings
   - `demo`
 - `apps/web` is Vite + React 19 + Tailwind v4 + react-query. It has three role views: `src/views/`.
-- `apps/api/prisma/` holds the schema, migrations and `seed.ts`. `apps/api/eval/` is the 100-message evaluation.
+- `apps/api/prisma/` holds the schema, migrations and `seed.ts`. `apps/api/eval/` is the 110-message evaluation.
 - `apps/api/AGENTS.md` (from `nest new`) has NestJS-specific notes. The skill folders under `apps/api/.agents`,
   `.claude`, `.cursor` and `.devin` were added by `nest new` and `prisma skills sync`: see docs/AI_TOOLS.md.
 
